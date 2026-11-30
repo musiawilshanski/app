@@ -16,7 +16,7 @@ public class MusicService extends Service {
     private String title="";
     private ArrayList<String> uris=new ArrayList<>(), titles=new ArrayList<>();
     private int index=-1,pendingSeek=0; private String playingUri="";
-    private boolean repeat=false, shuffle=false; private final LinkedList<Integer> recent=new LinkedList<>();
+    private boolean repeat=false, repeatAll=false, shuffle=false; private final LinkedList<Integer> recent=new LinkedList<>();
     private final IBinder binder=new LocalBinder();
     private AudioManager audio; private boolean resumeAfterFocus=false; private ComponentName mediaButtonComponent;
     private PowerManager.WakeLock wake;
@@ -41,7 +41,7 @@ public class MusicService extends Service {
             audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN);
             player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);player.setDataSource(this,uri);
             title=name;player.setOnPreparedListener(mp->{try{mp.setLooping(repeat);if(pendingSeek>0){mp.seekTo(pendingSeek);pendingSeek=0;}mp.start();if(!wake.isHeld())wake.acquire();catch(Exception ignored){}updateNotification();broadcast();});
-            player.setOnCompletionListener(mp->{if(repeat){try{mp.seekTo(0);mp.start();}catch(Exception ignored){}}else next();});
+            player.setOnCompletionListener(mp->{if(repeat){try{mp.seekTo(0);mp.start();}catch(Exception ignored){}}else if(index+1<uris.size())next();else if(repeatAll)playAt(0);else{updateNotification();broadcast();}});
             player.setOnErrorListener((mp,w,e)->{broadcast();return true;});
             player.prepareAsync();startForeground(7,notification());broadcast();
         }catch(Exception e){broadcast();}
@@ -50,7 +50,7 @@ public class MusicService extends Service {
     public void pause(){try{if(player!=null&&player.isPlaying())player.pause();}catch(Exception ignored){}if(wake.isHeld())wake.release();savePlaybackState();updateNotification();broadcast();}
     public void next(){if(uris.isEmpty())return;int n=(index+1)%uris.size();if(shuffle&&uris.size()>1){ArrayList<Integer> choices=new ArrayList<>();for(int i=0;i<uris.size();i++)if(i!=index&&!recent.contains(i))choices.add(i);if(choices.isEmpty())for(int i=0;i<uris.size();i++)if(i!=index)choices.add(i);n=choices.get(new Random().nextInt(choices.size()));}if(index>=0){recent.add(index);while(recent.size()>3)recent.removeFirst();}playAt(n);}
     public void previous(){if(uris.isEmpty())return;int n=index<=0?uris.size()-1:index-1;playAt(n);}
-    public void setRepeat(boolean b){repeat=b;if(player!=null)try{player.setLooping(b);}catch(Exception ignored){}}
+    public void setRepeat(boolean b){setRepeatMode(b?1:0);} public void setRepeatMode(int mode){repeat=mode==1;repeatAll=mode==2;if(player!=null)try{player.setLooping(repeat);}catch(Exception ignored){}}
     public void setShuffle(boolean b){shuffle=b;}
     public boolean isPlaying(){try{return player!=null&&player.isPlaying();}catch(Exception e){return false;}}
     public String getTitle(){return title;} public int getQueueIndex(){return index;}
