@@ -5,7 +5,6 @@ import android.content.*;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
-import android.support.v4.media.session.*;
 import android.content.pm.ServiceInfo;
 
 public class MusicService extends Service {
@@ -13,6 +12,7 @@ public class MusicService extends Service {
     private MediaPlayer player;
     private String title = "";
     private Uri currentUri;
+    private boolean repeat = false;
     private final IBinder binder = new LocalBinder();
     public class LocalBinder extends Binder { MusicService getService() { return MusicService.this; } }
 
@@ -33,12 +33,14 @@ public class MusicService extends Service {
             player.setAudioStreamType(AudioManager.STREAM_MUSIC);
             player.setDataSource(this, uri);
             player.setOnPreparedListener(mp -> { mp.start(); updateNotification(); broadcast(); });
+            player.setLooping(repeat);
             player.setOnCompletionListener(mp -> broadcast());
             player.setOnErrorListener((mp, what, extra) -> { broadcast(); return true; });
             player.prepareAsync();
             broadcast();
         } catch (Exception e) { broadcast(); }
     }
+    public void setRepeat(boolean value) { repeat = value; if (player != null) player.setLooping(value); }
     public void toggle() {
         if (player == null) return;
         if (player.isPlaying()) player.pause(); else player.start();
