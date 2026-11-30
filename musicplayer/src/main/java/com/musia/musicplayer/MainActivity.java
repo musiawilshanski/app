@@ -62,16 +62,16 @@ public class MainActivity extends Activity {
         mini.addView(button("נגן",v->showPlayer()),new LinearLayout.LayoutParams(0,40,1));root.addView(mini);
         status=text("טוען מוזיקה…",10,false);status.setTextColor(muted());root.addView(status);
         LinearLayout nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);
-        section=new Spinner(this);String[] sections={"כל השירים","אלבומים","אמנים","תיקיות","רשימות השמעה","מועדפים","היסטוריה","סימניות","תור"};section.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,sections));
+        section=new Spinner(this);section.setBackgroundColor(night?0xff30303d:0xffe9e6f0);String[] sections={"כל השירים","אלבומים","אמנים","תיקיות","רשימות השמעה","מועדפים","היסטוריה","סימניות","תור"};section.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,sections));
         nav.addView(section,new LinearLayout.LayoutParams(0,42,1));nav.addView(button("הכל",v->{folderFilter=null;albumFilter=null;artistFilter=null;section.setSelection(0);render();}),new LinearLayout.LayoutParams(48,40));nav.addView(button("＋",v->addCurrentToPlaylist()),new LinearLayout.LayoutParams(40,40));root.addView(nav);
-        search=new EditText(this);search.setSingleLine(true);search.setTextSize(13);search.setPadding(6,0,6,0);search.setHint("חיפוש שיר / אמן / אלבום");root.addView(search,new LinearLayout.LayoutParams(-1,42));
-        list=new ListView(this);adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows);list.setAdapter(adapter);list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        search=new EditText(this);search.setSingleLine(true);search.setTextSize(13*prefs.getFloat("text_scale",1f));search.setTextColor(fg());search.setHintTextColor(muted());search.setBackgroundColor(night?0xff30303d:0xffffffff);search.setPadding(6,0,6,0);search.setHint("חיפוש שיר / אמן / אלבום / קובץ");root.addView(search,new LinearLayout.LayoutParams(-1,42));
+        list=new ListView(this);adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows){@Override public View getView(int position,View convert,ViewGroup parent){TextView v=(TextView)super.getView(position,convert,parent);v.setTextColor(fg());v.setTextSize(14*prefs.getFloat("text_scale",1f));v.setBackgroundColor(bg());v.setPadding(8,6,8,6);return v;}};list.setAdapter(adapter);list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         section.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){render();}});
         search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){render();}public void afterTextChanged(android.text.Editable e){}});
         list.setOnItemClickListener((p,v,pos,id)->selectRow(pos));list.setOnItemLongClickListener((p,v,pos,id)->{if(section.getSelectedItemPosition()==4){playlistMenu(pos);return true;}if(section.getSelectedItemPosition()==8){queueMenu(pos);return true;}trackMenu(pos);return true;});
         applyTheme();list.setFocusable(true);list.setFocusableInTouchMode(true);
     }
-    private Button button(String s,View.OnClickListener l){Button b=new Button(this);b.setText(s);b.setTextSize(12*prefs.getFloat("text_scale",1f));b.setPadding(2,0,2,0);b.setOnClickListener(l);return b;}
+    private Button button(String s,View.OnClickListener l){Button b=new Button(this);b.setText(s);b.setTextSize(12*prefs.getFloat("text_scale",1f));b.setTextColor(fg());b.setBackgroundColor(night?0xff343444:0xffe6e2ee);b.setPadding(2,0,2,0);b.setOnClickListener(l);return b;}
     private void applyTheme(){root.setBackgroundColor(bg());}
     private void scan(){
         if(scanning)return;scanning=true;status.setText("סורק מוזיקה…");
