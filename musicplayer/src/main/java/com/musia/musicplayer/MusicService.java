@@ -15,7 +15,7 @@ public class MusicService extends Service {
     private MediaPlayer player;
     private String title="";
     private ArrayList<String> uris=new ArrayList<>(), titles=new ArrayList<>();
-    private int index=-1,pendingSeek=0;
+    private int index=-1,pendingSeek=0; private String playingUri="";
     private boolean repeat=false, shuffle=false; private final LinkedList<Integer> recent=new LinkedList<>();
     private final IBinder binder=new LocalBinder();
     private AudioManager audio; private boolean resumeAfterFocus=false; private ComponentName mediaButtonComponent;
@@ -36,7 +36,7 @@ public class MusicService extends Service {
     public void setQueue(ArrayList<String> u,ArrayList<String> t,int start){String old=(index>=0&&index<uris.size())?uris.get(index):"";uris=new ArrayList<>(u);titles=new ArrayList<>(t);index=start;String now=(index>=0&&index<uris.size())?uris.get(index):"";if(!now.equals(old)){pendingSeek=0;getSharedPreferences("player",0).edit().putString("resume_uri",now).putInt("saved_position",0).apply();}savePlaybackState();}
     public void playAt(int i){if(i<0||i>=uris.size())return;index=i;String saved=getSharedPreferences("player",0).getString("resume_uri","");pendingSeek=uris.get(i).equals(saved)?getSharedPreferences("player",0).getInt("saved_position",0):0;play(Uri.parse(uris.get(i)),titles.get(i));}
     public void play(Uri uri,String name){
-        try{
+        try{playingUri=uri.toString();
             if(player!=null){try{player.reset();player.release();}catch(Exception ignored){}player=null;}
             audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN);
             player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);player.setDataSource(this,uri);
@@ -65,7 +65,7 @@ public class MusicService extends Service {
     public void resumeSleepTimer(){if(sleepPaused&&sleepPausedRemaining>0){sleepAt=System.currentTimeMillis()+sleepPausedRemaining;sleepPaused=false;getSharedPreferences("player",0).edit().putLong("sleep_end",sleepAt).putBoolean("sleep_paused",false).putLong("sleep_remaining",0).apply();scheduleSleep();broadcast();}}
     public boolean isSleepPaused(){return sleepPaused;}
     public long getSleepRemaining(){return sleepAt==0?sleepPausedRemaining:Math.max(0,sleepAt-System.currentTimeMillis());}
-    public void stopPlayback(){try{if(player!=null){player.stop();player.release();player=null;}}catch(Exception ignored){}if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);stopForeground(true);title="";uris.clear();titles.clear();index=-1;pendingSeek=0;getSharedPreferences("player",0).edit().remove("saved_queue").remove("saved_titles").remove("saved_uri").remove("resume_uri").remove("saved_title").remove("saved_position").putInt("saved_index",-1).apply();broadcast();}
+    public void stopPlayback(){try{if(player!=null){player.stop();player.release();player=null;}}catch(Exception ignored){}if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);stopForeground(true);title="";uris.clear();titles.clear();index=-1;pendingSeek=0;playingUri="";getSharedPreferences("player",0).edit().remove("saved_queue").remove("saved_titles").remove("saved_uri").remove("resume_uri").remove("saved_title").remove("saved_position").putInt("saved_index",-1).apply();broadcast();}
     private void broadcast(){Intent i=new Intent(ACTION_STATE);i.setPackage(getPackageName());sendBroadcast(i);}
     private PendingIntent action(String a,int id){Intent i=new Intent(this,MusicService.class);i.setAction(a);return PendingIntent.getService(this,id,i,PendingIntent.FLAG_UPDATE_CURRENT);}
     private void createChannel(){if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel("music","השמעת מוזיקה",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}}
@@ -80,7 +80,7 @@ public class MusicService extends Service {
         return b.build();
     }
     private void updateNotification(){((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(7,notification());}
-    private void savePlaybackState(){try{android.content.SharedPreferences sp=getSharedPreferences("player",0);JSONArray q=new JSONArray(),t=new JSONArray();for(String u:uris)q.put(u);for(String s:titles)t.put(s);String uri=(index>=0&&index<uris.size())?uris.get(index):"";int pos=player!=null?getPosition():sp.getInt("saved_position",pendingSeek);sp.edit().putString("saved_queue",q.toString()).putString("saved_titles",t.toString()).putInt("saved_index",index).putString("saved_title",title).putString("saved_uri",uri).putString("resume_uri",uri).putInt("saved_position",pos).apply();}catch(Exception ignored){}}
+    private void savePlaybackState(){try{android.content.SharedPreferences sp=getSharedPreferences("player",0);JSONArray q=new JSONArray(),t=new JSONArray();for(String u:uris)q.put(u);for(String s:titles)t.put(s);String uri=(index>=0&&index<uris.size())?uris.get(index):"";int pos=(player!=null&&uri.equals(playingUri))?getPosition():sp.getInt("saved_position",pendingSeek);sp.edit().putString("saved_queue",q.toString()).putString("saved_titles",t.toString()).putInt("saved_index",index).putString("saved_title",title).putString("saved_uri",uri).putString("resume_uri",uri).putInt("saved_position",pos).apply();}catch(Exception ignored){}}
     private void restorePlaybackState(){try{android.content.SharedPreferences sp=getSharedPreferences("player",0);JSONArray q=new JSONArray(sp.getString("saved_queue","[]")),t=new JSONArray(sp.getString("saved_titles","[]"));for(int i=0;i<q.length();i++){uris.add(q.getString(i));titles.add(i<t.length()?t.getString(i):"");}index=sp.getInt("saved_index",-1);if(index>=uris.size())index=-1;title=sp.getString("saved_title","");pendingSeek=sp.getInt("saved_position",0);}catch(Exception ignored){uris.clear();titles.clear();index=-1;}}
     public static class MediaButtonReceiver extends BroadcastReceiver { @Override public void onReceive(Context c,Intent i){if(!Intent.ACTION_MEDIA_BUTTON.equals(i.getAction()))return;KeyEvent e=(KeyEvent)i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);if(e==null||e.getAction()!=KeyEvent.ACTION_DOWN)return;String a=null;switch(e.getKeyCode()){case KeyEvent.KEYCODE_MEDIA_PLAY:case KeyEvent.KEYCODE_MEDIA_PAUSE:case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:a=TOGGLE;break;case KeyEvent.KEYCODE_MEDIA_NEXT:a=NEXT;break;case KeyEvent.KEYCODE_MEDIA_PREVIOUS:a=PREV;break;case KeyEvent.KEYCODE_MEDIA_STOP:a=STOP;break;}if(a!=null){Intent s=new Intent(c,MusicService.class);s.setAction(a);if(Build.VERSION.SDK_INT>=26)c.startForegroundService(s);else c.startService(s);}} }
     @Override public void onDestroy(){savePlaybackState();handler.removeCallbacks(stateSaver);if(sleepTask!=null)handler.removeCallbacks(sleepTask);try{unregisterReceiver(noisy);}catch(Exception ignored){}try{audio.unregisterMediaButtonEventReceiver(mediaButtonComponent);}catch(Exception ignored){}if(player!=null)player.release();if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);super.onDestroy();}
