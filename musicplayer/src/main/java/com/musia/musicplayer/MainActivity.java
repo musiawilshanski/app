@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
     private Spinner section; private EditText search; private ListView list; private TextView currentTitle,currentSub,status,elapsed,total;
     private SeekBar seek; private ImageView cover; private LinearLayout root,controls;
     private ArrayAdapter<String> adapter; private ArrayList<String> rows=new ArrayList<>();
-    private String folderFilter=null,albumFilter=null,artistFilter=null; private long selectedAlbum=-1; private final HashSet<String> favoriteCache=new HashSet<>(); private boolean scanning=false; private Equalizer equalizer;
+    private String folderFilter=null,albumFilter=null,artistFilter=null; private long selectedAlbum=-1; private final HashSet<String> favoriteCache=new HashSet<>(); private boolean scanning=false; private Equalizer equalizer; private int equalizerSession=-1;
     private AudioManager audio; private SharedPreferences prefs;
     private final Handler ui=new Handler();
     private boolean updatingSeek=false;
@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
     private void next(){if(bound)service.next();}
     private void previous(){if(bound)service.previous();}
     private void refreshPlayer(){
-        if(!bound||service==null)return;String t=service.getTitle();if(t!=null&&!t.isEmpty())currentTitle.setText("♫  "+t);
+        if(!bound||service==null)return;int sid=service.getAudioSessionId();if(sid>0&&sid!=equalizerSession){try{if(equalizer!=null)equalizer.release();equalizer=new Equalizer(0,sid);equalizer.setEnabled(true);equalizerSession=sid;if(prefs.getBoolean("eq_manual",false)){short bands=equalizer.getNumberOfBands();for(short b=0;b<bands;b++){String key="eq_band_"+b;if(prefs.contains(key))equalizer.setBandLevel(b,(short)prefs.getInt(key,equalizer.getBandLevel(b)));}}else if(prefs.contains("eq_preset"))equalizer.usePreset((short)prefs.getInt("eq_preset",0));}catch(Exception ex){if(equalizer!=null){try{equalizer.release();}catch(Exception ignored){}equalizer=null;}equalizerSession=-1;}}String t=service.getTitle();if(t!=null&&!t.isEmpty())currentTitle.setText("♫  "+t);
         status.setText(service.isPlaying()?"מתנגן עכשיו":"מושהה");
         if(elapsed!=null){elapsed.setText(duration(service.getPosition()));total.setText(duration(service.getDuration()));if(seek!=null&&!updatingSeek){updatingSeek=true;seek.setMax(Math.max(1,service.getDuration()));seek.setProgress(service.getPosition());updatingSeek=false;}}
     }
