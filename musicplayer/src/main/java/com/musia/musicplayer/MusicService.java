@@ -14,7 +14,7 @@ public class MusicService extends Service {
     private String title="";
     private ArrayList<String> uris=new ArrayList<>(), titles=new ArrayList<>();
     private int index=-1;
-    private boolean repeat=false, shuffle=false;
+    private boolean repeat=false, shuffle=false; private final LinkedList<Integer> recent=new LinkedList<>();
     private final IBinder binder=new LocalBinder();
     private AudioManager audio;
     private PowerManager.WakeLock wake;
@@ -45,7 +45,7 @@ public class MusicService extends Service {
     }
     public void toggle(){if(player==null){if(index>=0)playAt(index);return;}if(player.isPlaying())pause();else{try{audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN);player.start();if(!wake.isHeld())wake.acquire();}catch(Exception ignored){}updateNotification();broadcast();}}
     public void pause(){try{if(player!=null&&player.isPlaying())player.pause();}catch(Exception ignored){}if(wake.isHeld())wake.release();updateNotification();broadcast();}
-    public void next(){if(uris.isEmpty())return;int n=shuffle?new Random().nextInt(uris.size()):(index+1)%uris.size();playAt(n);}
+    public void next(){if(uris.isEmpty())return;int n=(index+1)%uris.size();if(shuffle&&uris.size()>1){ArrayList<Integer> choices=new ArrayList<>();for(int i=0;i<uris.size();i++)if(i!=index&&!recent.contains(i))choices.add(i);if(choices.isEmpty())for(int i=0;i<uris.size();i++)if(i!=index)choices.add(i);n=choices.get(new Random().nextInt(choices.size()));}if(index>=0){recent.add(index);while(recent.size()>3)recent.removeFirst();}playAt(n);}
     public void previous(){if(uris.isEmpty())return;int n=index<=0?uris.size()-1:index-1;playAt(n);}
     public void setRepeat(boolean b){repeat=b;if(player!=null)try{player.setLooping(b);}catch(Exception ignored){}}
     public void setShuffle(boolean b){shuffle=b;}
@@ -53,6 +53,7 @@ public class MusicService extends Service {
     public String getTitle(){return title;}
     public int getPosition(){try{return player==null?0:player.getCurrentPosition();}catch(Exception e){return 0;}}
     public int getDuration(){try{return player==null?0:player.getDuration();}catch(Exception e){return 0;}}
+    public int getAudioSessionId(){try{return player==null?0:player.getAudioSessionId();}catch(Exception e){return 0;}}
     public void seekTo(int p){try{if(player!=null)player.seekTo(Math.max(0,Math.min(p,player.getDuration())));}catch(Exception ignored){}}
     public void seek(int d){seekTo(getPosition()+d);}
     public void setSleepMinutes(int minutes){if(sleepTask!=null)handler.removeCallbacks(sleepTask);if(minutes<=0){sleepAt=0;broadcast();return;}sleepAt=System.currentTimeMillis()+minutes*60000L;sleepTask=()->{if(System.currentTimeMillis()>=sleepAt){pause();stopForeground(false);sleepAt=0;broadcast();}};handler.postDelayed(sleepTask,minutes*60000L);broadcast();}
