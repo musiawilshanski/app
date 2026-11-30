@@ -53,7 +53,7 @@ public class MusicService extends Service {
     public void setRepeat(boolean b){repeat=b;if(player!=null)try{player.setLooping(b);}catch(Exception ignored){}}
     public void setShuffle(boolean b){shuffle=b;}
     public boolean isPlaying(){try{return player!=null&&player.isPlaying();}catch(Exception e){return false;}}
-    public String getTitle(){return title;}
+    public String getTitle(){return title;} public int getQueueIndex(){return index;}
     public int getPosition(){try{return player==null?0:player.getCurrentPosition();}catch(Exception e){return 0;}}
     public int getDuration(){try{return player==null?0:player.getDuration();}catch(Exception e){return 0;}}
     public int getAudioSessionId(){try{return player==null?0:player.getAudioSessionId();}catch(Exception e){return 0;}}
