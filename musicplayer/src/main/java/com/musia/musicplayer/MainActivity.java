@@ -7,133 +7,172 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.view.*;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
-import android.graphics.Typeface;
+import android.graphics.*;
+import android.media.audiofx.Equalizer;
+import android.media.AudioManager;
 import java.util.*;
+import java.io.*;
 
 public class MainActivity extends Activity {
-    private final ArrayList<Track> tracks = new ArrayList<>();
-    private ArrayAdapter<String> adapter;
-    private final ArrayList<String> rows = new ArrayList<>();
-    private ListView list;
-    private TextView now, status;
-    private EditText search;
-    private MusicService service;
-    private boolean bound = false, shuffle = false, repeat = false;
-    private int current = -1;
-    private final HashMap<String,String> names = new HashMap<>();
-    private final HashSet<String> favorites = new HashSet<>();
-    private SharedPreferences prefs;
-    private final ServiceConnection connection = new ServiceConnection() {
-        public void onServiceConnected(ComponentName n, android.os.IBinder b) { service=((MusicService.LocalBinder)b).getService(); bound=true; refreshPlayer(); }
-        public void onServiceDisconnected(ComponentName n) { bound=false; service=null; }
-    };
-    private final BroadcastReceiver receiver = new BroadcastReceiver() { public void onReceive(Context c, Intent i) { refreshPlayer(); } };
-
+    private final ArrayList<Track> all=new ArrayList<>(), shownTracks=new ArrayList<>(), queue=new ArrayList<>();
+    private MusicDb db; private MusicService service; private boolean bound=false,night=false,playerScreen=false;
+    private Spinner section; private EditText search; private ListView list; private TextView currentTitle,currentSub,status,elapsed,total;
+    private SeekBar seek; private ImageView cover; private LinearLayout root,controls;
+    private ArrayAdapter<String> adapter; private ArrayList<String> rows=new ArrayList<>();
+    private String folderFilter=null,albumFilter=null; private long selectedAlbum=-1; private Equalizer equalizer;
+    private AudioManager audio; private SharedPreferences prefs;
+    private final Handler ui=new Handler();
+    private boolean updatingSeek=false;
     static class Track {
-        Uri uri; String title, artist, album;
-        Track(Uri u,String t,String a,String al){uri=u;title=t;artist=a;album=al;}
+        Uri uri; String title,artist,album,genre,year,comment,path; long duration,albumId;
+        Track(Uri u,String t,String a,String al,String p,long d,long aid){uri=u;title=t;artist=a;album=al;path=p;duration=d;albumId=aid;}
         String key(){return uri.toString();}
     }
-    @Override public void onCreate(Bundle b) {
-        super.onCreate(b);
-        if (Build.VERSION.SDK_INT >= 21) getWindow().setStatusBarColor(0xff25243a);
-        prefs=getSharedPreferences("music",0);
-        for (Map.Entry<String,?> e : prefs.getAll().entrySet()) if(e.getValue() instanceof String) names.put(e.getKey(),(String)e.getValue());
-        favorites.addAll(prefs.getStringSet("favorites",new HashSet<String>()));
-        setContentView(buildUi());
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE") != 0)
-            requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE"}, 4);
-        else scan();
-        Intent s=new Intent(this,MusicService.class); startService(s); bindService(s,connection,BIND_AUTO_CREATE);
+    private final ServiceConnection connection=new ServiceConnection(){
+        public void onServiceConnected(ComponentName n,IBinder b){service=((MusicService.LocalBinder)b).getService();bound=true;refreshPlayer();}
+        public void onServiceDisconnected(ComponentName n){bound=false;service=null;}
+    };
+    private final BroadcastReceiver receiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){refreshPlayer();}};
+    private final Runnable ticker=new Runnable(){public void run(){if(bound&&service!=null){refreshPlayer();}ui.postDelayed(this,1000);}};
+
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);db=new MusicDb(this);prefs=getSharedPreferences("player",0);night=prefs.getBoolean("night",false);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+        buildUi();Intent s=new Intent(this,MusicService.class);startService(s);bindService(s,connection,BIND_AUTO_CREATE);
         registerReceiver(receiver,new IntentFilter(MusicService.ACTION_STATE));
+        if(Build.VERSION.SDK_INT>=23&&checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE")!=0)requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE","android.permission.WRITE_EXTERNAL_STORAGE"},12);else scan();
+        ui.post(ticker);
     }
-    private View buildUi() {
-        int pad=12;
-        LinearLayout root=new LinearLayout(this); root.setOrientation(1); root.setPadding(pad,pad,pad,4); root.setBackgroundColor(0xfff5f4f8);
-        TextView heading=new TextView(this); heading.setText("♫  נגן מוזיקה"); heading.setTextSize(22); heading.setTypeface(null,Typeface.BOLD); heading.setTextColor(0xff29263d); root.addView(heading);
-        now=new TextView(this); now.setText("בחרי שיר מהרשימה"); now.setTextSize(16); now.setTextColor(0xff29263d); now.setPadding(0,12,0,4); root.addView(now);
-        status=new TextView(this); status.setText("מוכן להשמעה"); status.setTextSize(12); status.setTextColor(0xff777487); root.addView(status);
-        LinearLayout controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); 
-        addButton(controls,"⏮",v->previous()); addButton(controls,"▶ / ⏸",v->toggle()); addButton(controls,"⏭",v->next());
-        root.addView(controls);
-        LinearLayout extras=new LinearLayout(this); extras.setGravity(Gravity.CENTER);
-        addButton(extras, "ערבוב",v->{shuffle=!shuffle; status.setText(shuffle?"ערבוב פעיל":"ערבוב כבוי");});
-        addButton(extras, "חזרה",v->{repeat=!repeat;if(bound)service.setRepeat(repeat); status.setText(repeat?"חזרה פעילה":"חזרה כבויה");});
-        addButton(extras, "שינה",v->sleepDialog());
-        root.addView(extras);
-        search=new EditText(this); search.setSingleLine(true); search.setTextSize(14); search.setHint("חיפוש שיר או אמן"); root.addView(search);
-        list=new ListView(this); adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows); list.setAdapter(adapter);
-        root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        list.setOnItemClickListener((p,v,pos,id)->playVisible(pos));
-        list.setOnItemLongClickListener((p,v,pos,id)->{editTrack(pos);return true;});
-        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){} public void onTextChanged(CharSequence s,int st,int before,int count){render();} public void afterTextChanged(android.text.Editable e){}});
-        return root;
+    private int bg(){return night?0xff171722:0xfff5f4f8;} private int fg(){return night?0xfff1efff:0xff28263b;} private int muted(){return night?0xffb6b3c7:0xff777487;}
+    private TextView text(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(fg());if(bold)t.setTypeface(null,1);return t;}
+    private void buildUi(){
+        root=new LinearLayout(this);root.setOrientation(1);root.setPadding(7,5,7,3);root.setBackgroundColor(bg());setContentView(root);
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView brand=text("♫  נגן מוזיקה",18,true);top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+        Button settings=button("⚙",v->settingsDialog());top.addView(settings,new LinearLayout.LayoutParams(42,40));root.addView(top);
+        currentTitle=text("בחרי שיר מהרשימה",15,true);currentTitle.setSingleLine(true);currentTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(currentTitle);
+        currentSub=text("אין שיר מתנגן",11,false);currentSub.setTextColor(muted());root.addView(currentSub);
+        LinearLayout mini=new LinearLayout(this);mini.setGravity(Gravity.CENTER);
+        mini.addView(button("⏮",v->previous()),new LinearLayout.LayoutParams(0,40,1));
+        mini.addView(button("▶ / ⏸",v->toggle()),new LinearLayout.LayoutParams(0,40,1));
+        mini.addView(button("⏭",v->next()),new LinearLayout.LayoutParams(0,40,1));
+        mini.addView(button("נגן",v->showPlayer()),new LinearLayout.LayoutParams(0,40,1));root.addView(mini);
+        status=text("טוען מוזיקה…",10,false);status.setTextColor(muted());root.addView(status);
+        LinearLayout nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);
+        section=new Spinner(this);String[] sections={"כל השירים","אלבומים","תיקיות","רשימות השמעה","מועדפים","היסטוריה","סימניות","תור"};section.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,sections));
+        nav.addView(section,new LinearLayout.LayoutParams(0,42,1));nav.addView(button("＋",v->addCurrentToPlaylist()),new LinearLayout.LayoutParams(40,40));root.addView(nav);
+        search=new EditText(this);search.setSingleLine(true);search.setTextSize(13);search.setPadding(6,0,6,0);search.setHint("חיפוש שיר / אמן / אלבום");root.addView(search,new LinearLayout.LayoutParams(-1,42));
+        list=new ListView(this);adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows);list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        section.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){folderFilter=null;albumFilter=null;render();}});
+        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){render();}public void afterTextChanged(android.text.Editable e){}});
+        list.setOnItemClickListener((p,v,pos,id)->selectRow(pos));list.setOnItemLongClickListener((p,v,pos,id)->{trackMenu(pos);return true;});
+        applyTheme();list.setFocusable(true);list.setFocusableInTouchMode(true);
     }
-    private void addButton(LinearLayout box,String label,View.OnClickListener click) {
-        Button b=new Button(this); b.setText(label); b.setTextSize(12); b.setPadding(4,2,4,2); box.addView(b,new LinearLayout.LayoutParams(0,48,1)); b.setOnClickListener(click);
+    private Button button(String s,View.OnClickListener l){Button b=new Button(this);b.setText(s);b.setTextSize(12);b.setPadding(2,0,2,0);b.setOnClickListener(l);return b;}
+    private void applyTheme(){root.setBackgroundColor(bg());}
+    private void scan(){
+        all.clear();Cursor c=null;
+        try{String[] cols={MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST,MediaStore.Audio.Media.ALBUM,MediaStore.Audio.Media.DATA,MediaStore.Audio.Media.DURATION,MediaStore.Audio.Media.ALBUM_ID,MediaStore.Audio.Media.GENRE};
+            c=getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,cols,MediaStore.Audio.Media.IS_MUSIC+" != 0",null,MediaStore.Audio.Media.TITLE+" COLLATE NOCASE ASC");
+            if(c!=null)while(c.moveToNext()){long id=c.getLong(0);Track t=new Track(Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,String.valueOf(id)),safe(c,1),safe(c,2),safe(c,3),safe(c,4),c.getLong(5),c.getLong(6));t.genre=safe(c,7);Map<String,String> e=db.edit(t.key());if(e.containsKey("title"))t.title=e.get("title");if(e.containsKey("artist"))t.artist=e.get("artist");if(e.containsKey("album"))t.album=e.get("album");if(e.containsKey("genre"))t.genre=e.get("genre");if(e.containsKey("year"))t.year=e.get("year");if(e.containsKey("comment"))t.comment=e.get("comment");all.add(t);}
+        }catch(Exception e){status.setText("לא ניתן לקרוא את ספריית המוזיקה");}finally{if(c!=null)c.close();}
+        render();status.setText(all.size()+" שירים נמצאו");
     }
-    private void scan() {
-        tracks.clear();
-        Cursor c=null;
-        try {
-            c=getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                new String[]{MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST,MediaStore.Audio.Media.ALBUM},
-                MediaStore.Audio.Media.IS_MUSIC+" != 0",null,MediaStore.Audio.Media.TITLE+" COLLATE NOCASE ASC");
-            if(c!=null) while(c.moveToNext()) {
-                long id=c.getLong(0); Uri u=Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,String.valueOf(id));
-                tracks.add(new Track(u,c.getString(1),c.getString(2),c.getString(3)));
-            }
-        } catch(Exception ignored) { } finally { if(c!=null)c.close(); }
-        render();
-    }
-    private String shown(Track t) { return names.containsKey(t.key())?names.get(t.key()):t.title; }
-    private void render() {
-        if(adapter==null)return;
-        rows.clear(); String q=search==null?"":search.getText().toString().toLowerCase(Locale.getDefault());
-        for(Track t:tracks) if((shown(t)+" "+t.artist+" "+t.album).toLowerCase(Locale.getDefault()).contains(q))
-            rows.add((favorites.contains(t.key())?"★ ":"")+shown(t)+"\n"+(t.artist==null?"":t.artist));
+    private String safe(Cursor c,int i){String s=c.getString(i);return s==null?"":s;}
+    private void render(){
+        if(adapter==null)return;rows.clear();shownTracks.clear();int mode=section.getSelectedItemPosition();String q=search.getText().toString().toLowerCase(Locale.getDefault());
+        if(mode==1){Set<Long> ids=new LinkedHashSet<>();for(Track t:all)ids.add(t.albumId);for(Long id:ids){Track t=firstAlbum(id);if(t!=null)rows.add("▣  "+t.album+"\n"+t.artist+" · "+countAlbum(id)+" שירים");}}
+        else if(mode==2){TreeSet<String> dirs=new TreeSet<>();for(Track t:all)dirs.add(folder(t));for(String d:dirs)rows.add("▰  "+d);}
+        else{
+            ArrayList<String> filter=null;
+            if(mode==4)filter=db.favorites();if(mode==5)filter=db.history();if(mode==6)filter=db.bookmarks();if(mode==7){for(Track t:queue)filterAdd(shownTracks,t);filter=null;}
+            if(mode==3){ArrayList<String> ps=db.playlistNames();for(String p:ps)rows.add("♫  "+p); }
+            else for(Track t:all){boolean include=true;if(mode==4)include=filter.contains(t.key());if(mode==5)include=filter.contains(t.key());if(mode==6)include=filter.contains(t.key());if(mode==7)include=queue.contains(t);if(folderFilter!=null)include=folder(t).equals(folderFilter);if(albumFilter!=null)include=t.album.equals(albumFilter);
+                if(include&&(display(t)+" "+t.artist+" "+t.album+" "+t.genre).toLowerCase(Locale.getDefault()).contains(q)){shownTracks.add(t);rows.add((db.isFavorite(t.key())?"★ ":"")+display(t)+"\n"+t.artist+"  ·  "+duration(t.duration));}}
+        }
         adapter.notifyDataSetChanged();
     }
-    private Track visible(int position) {
-        String q=search.getText().toString().toLowerCase(Locale.getDefault()); int n=0;
-        for(Track t:tracks) if((shown(t)+" "+t.artist+" "+t.album).toLowerCase(Locale.getDefault()).contains(q)) { if(n++==position)return t; }
-        return null;
+    private void filterAdd(ArrayList<Track>a,Track t){if(t!=null)a.add(t);}
+    private String display(Track t){return t.title==null||t.title.length()==0?"(ללא שם)":t.title;}
+    private String folder(Track t){if(t.path==null)return "לא ידוע";int i=t.path.lastIndexOf('/');return i>0?t.path.substring(0,i):"לא ידוע";}
+    private String duration(long ms){long s=ms/1000;return String.format(Locale.getDefault(),"%d:%02d",s/60,s%60);}
+    private Track firstAlbum(long id){for(Track t:all)if(t.albumId==id)return t;return null;}
+    private int countAlbum(long id){int n=0;for(Track t:all)if(t.albumId==id)n++;return n;}
+    private void selectRow(int p){
+        int mode=section.getSelectedItemPosition();
+        if(mode==1){Set<Long> ids=new LinkedHashSet<>();for(Track t:all)ids.add(t.albumId);int i=0;for(Long id:ids){if(i++==p){Track t=firstAlbum(id);albumFilter=t==null?null:t.album;section.setSelection(0);render();return;}}}
+        if(mode==2){TreeSet<String>d=new TreeSet<>();for(Track t:all)d.add(folder(t));int i=0;for(String f:d){if(i++==p){folderFilter=f;section.setSelection(0);render();return;}}}
+        if(mode==3){ArrayList<Long> ids=db.playlistIds();if(p<ids.size()){ArrayList<String> u=db.playlist(ids.get(p));queueFromUris(u);section.setSelection(7);render();}return;}
+        if(p>=0&&p<shownTracks.size())playTrack(shownTracks.get(p),shownTracks);
     }
-    private void playVisible(int p) {
-        Track t=visible(p); if(t==null)return; current=tracks.indexOf(t);
-        if(bound)service.play(t.uri,shown(t)); now.setText("♫  "+shown(t)); 
+    private void playTrack(Track t,ArrayList<Track> source){
+        queue.clear();queue.addAll(source);int idx=queue.indexOf(t);if(idx<0)idx=0;
+        ArrayList<String> u=new ArrayList<>(),n=new ArrayList<>();for(Track x:queue){u.add(x.key());n.add(display(x));}
+        if(bound){service.setQueue(u,n,idx);service.playAt(idx);}db.history(t.key(),display(t));currentTitle.setText("♫  "+display(t));currentSub.setText(t.artist+" · "+t.album);showCover(t);render();
     }
+    private void queueFromUris(ArrayList<String> u){queue.clear();for(String s:u){Track t=find(s);if(t!=null)queue.add(t);}ArrayList<String> us=new ArrayList<>(),ns=new ArrayList<>();for(Track t:queue){us.add(t.key());ns.add(display(t));}if(bound&&!queue.isEmpty()){service.setQueue(us,ns,0);service.playAt(0);}}
+    private Track find(String uri){for(Track t:all)if(t.key().equals(uri))return t;return null;}
     private void toggle(){if(bound)service.toggle();}
-    private void next(){if(tracks.isEmpty())return; current=shuffle?new Random().nextInt(tracks.size()):(current+1)%tracks.size(); playTrack(current);}
-    private void previous(){if(tracks.isEmpty())return; current=current<=0?tracks.size()-1:current-1;playTrack(current);}
-    private void playTrack(int i){if(i>=0&&i<tracks.size()){current=i;Track t=tracks.get(i);if(bound)service.play(t.uri,shown(t));now.setText("♫  "+shown(t));}}
-    private void refreshPlayer(){if(bound){status.setText(service.isPlaying()?"מתנגן עכשיו":"מושהה / מוכן"); if(!service.getTitle().isEmpty())now.setText("♫  "+service.getTitle());}}
-    private void editTrack(int pos) {
-        Track t=visible(pos); if(t==null)return;
-        EditText input=new EditText(this); input.setSingleLine(true); input.setText(shown(t)); input.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(this).setTitle("עריכת שם השיר").setMessage("השינוי יישמר בנגן בלבד, ולא ישנה את תגיות הקובץ המקורי.")
-            .setView(input).setPositiveButton("שמירה",(d,w)->{names.put(t.key(),input.getText().toString().trim());prefs.edit().putString(t.key(),input.getText().toString().trim()).apply();render();})
-            .setNeutralButton(favorites.contains(t.key())?"הסר ממועדפים":"הוסף למועדפים",(d,w)->{if(!favorites.add(t.key()))favorites.remove(t.key());prefs.edit().putStringSet("favorites",new HashSet<String>(favorites)).apply();render();})
-            .setNegativeButton("ביטול",null).show();
+    private void next(){if(bound)service.next();}
+    private void previous(){if(bound)service.previous();}
+    private void refreshPlayer(){
+        if(!bound||service==null)return;String t=service.getTitle();if(t!=null&&!t.isEmpty())currentTitle.setText("♫  "+t);
+        status.setText(service.isPlaying()?"מתנגן עכשיו":"מושהה");
+        if(elapsed!=null){elapsed.setText(duration(service.getPosition()));total.setText(duration(service.getDuration()));if(seek!=null&&!updatingSeek){updatingSeek=true;seek.setMax(Math.max(1,service.getDuration()));seek.setProgress(service.getPosition());updatingSeek=false;}}
     }
-    private void sleepDialog(){
-        final String[] choices={"15 דקות","30 דקות","45 דקות","60 דקות","ביטול טיימר"};
-        new AlertDialog.Builder(this).setTitle("טיימר שינה").setItems(choices,(d,w)->{
-            if(w==4){getPreferences(0).edit().remove("sleepAt").apply();status.setText("טיימר בוטל");return;}
-            long end=System.currentTimeMillis()+(w+1)*15L*60L*1000L; getPreferences(0).edit().putLong("sleepAt",end).apply();
-            new Handler().postDelayed(()->{if(System.currentTimeMillis()>=getPreferences(0).getLong("sleepAt",0)&&bound){service.stopPlayback();getPreferences(0).edit().remove("sleepAt").apply();}},(w+1)*15L*60L*1000L);
-            status.setText("טיימר שינה הופעל");
+    private void showPlayer(){
+        playerScreen=true;root.removeAllViews();LinearLayout head=new LinearLayout(this);head.addView(button("‹ חזרה",v->buildUi()),new LinearLayout.LayoutParams(80,42));head.addView(text("נגן",18,true));root.addView(head);
+        cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);cover.setImageResource(android.R.drawable.ic_menu_gallery);root.addView(cover,new LinearLayout.LayoutParams(-1,0,2));
+        TextView title=text(bound?service.getTitle():"אין שיר",18,true);title.setGravity(Gravity.CENTER);root.addView(title);currentTitle=title;
+        currentSub=text("",12,false);currentSub.setGravity(Gravity.CENTER);root.addView(currentSub);
+        seek=new SeekBar(this);root.addView(seek);LinearLayout times=new LinearLayout(this);elapsed=text("0:00",10,false);total=text("0:00",10,false);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));times.addView(total);root.addView(times);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){if(bound)service.seekTo(s.getProgress());}});
+        LinearLayout ctr=new LinearLayout(this);ctr.addView(button("⏮",v->previous()),new LinearLayout.LayoutParams(0,55,1));ctr.addView(button("▶ / ⏸",v->toggle()),new LinearLayout.LayoutParams(0,55,1));ctr.addView(button("⏭",v->next()),new LinearLayout.LayoutParams(0,55,1));root.addView(ctr);
+        LinearLayout actions=new LinearLayout(this);actions.addView(button("סימנייה",v->saveBookmark()),new LinearLayout.LayoutParams(0,45,1));actions.addView(button("טיימר",v->sleepDialog()),new LinearLayout.LayoutParams(0,45,1));actions.addView(button("אקולייזר",v->equalizerDialog()),new LinearLayout.LayoutParams(0,45,1));root.addView(actions);applyTheme();refreshPlayer();
+    }
+    private void showCover(Track t){if(cover==null)return;try{String p="/";String art=null;Cursor c=getContentResolver().query(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI,new String[]{MediaStore.Audio.Albums.ALBUM_ART},MediaStore.Audio.Albums._ID+"=?",new String[]{String.valueOf(t.albumId)},null);if(c!=null){if(c.moveToFirst())art=c.getString(0);c.close();}if(art!=null)cover.setImageURI(Uri.fromFile(new File(art)));}catch(Exception ignored){}}
+    private void trackMenu(int p){
+        if(p<0||p>=shownTracks.size())return;Track t=shownTracks.get(p);String[] opts={"הפעל","עריכת פרטי השיר","הוסף/הסר מועדפים","הוסף לרשימת השמעה","הוסף לתור","שמור סימנייה","הצג מיקום בתיקייה"};
+        new AlertDialog.Builder(this).setTitle(display(t)).setItems(opts,(d,w)->{if(w==0)playTrack(t,shownTracks);if(w==1)editTrack(t);if(w==2){db.favorite(t.key(),!db.isFavorite(t.key()));render();}if(w==3)addToPlaylist(t);if(w==4){queue.add(t);render();}if(w==5){if(bound)db.bookmark(t.key(),service.getPosition(),display(t));}if(w==6)folderFilter=folder(t);render();}).show();
+    }
+    private void editTrack(Track t){
+        LinearLayout box=new LinearLayout(this);box.setPadding(8,2,8,2);box.setOrientation(1);
+        String[] labels={"שם השיר","אמן","אלבום","ז׳אנר","שנה","הערות"};String[] values={t.title,t.artist,t.album,t.genre,t.year,t.comment};EditText[] inputs=new EditText[6];
+        for(int i=0;i<6;i++){TextView l=text(labels[i],11,true);box.addView(l);inputs[i]=new EditText(this);inputs[i].setSingleLine(true);inputs[i].setText(values[i]==null?"":values[i]);box.addView(inputs[i]);}
+        CheckBox rename=new CheckBox(this);rename.setText("לשנות גם את שם הקובץ המקורי (אם אפשר)");box.addView(rename);
+        ScrollView sc=new ScrollView(this);sc.addView(box);
+        new AlertDialog.Builder(this).setTitle("עריכת פרטי שיר").setMessage("הפרטים נשמרים בנגן. תגיות הקובץ המקוריות לא משתנות; אפשר לנסות לשנות גם את שם הקובץ עצמו.")
+          .setView(sc).setPositiveButton("שמירה",(d,w)->{String[] v=new String[6];for(int i=0;i<6;i++)v[i]=inputs[i].getText().toString().trim();db.saveEdit(t.key(),v);t.title=v[0];t.artist=v[1];t.album=v[2];t.genre=v[3];t.year=v[4];t.comment=v[5];if(rename.isChecked())renameFile(t);render();})
+          .setNegativeButton("ביטול",null).show();
+    }
+    private void renameFile(Track t){try{File old=new File(t.path);String ext="";int dot=old.getName().lastIndexOf('.');if(dot>=0)ext=old.getName().substring(dot);File next=new File(old.getParentFile(),t.title.replaceAll("[\\\\/:*?\"<>|]","_")+ext);if(old.renameTo(next)){ContentValues cv=new ContentValues();cv.put(MediaStore.Audio.Media.DATA,next.getAbsolutePath());cv.put(MediaStore.Audio.Media.TITLE,t.title);getContentResolver().update(t.uri,cv,null,null);t.path=next.getAbsolutePath();}else Toast.makeText(this,"לא ניתן לשנות את שם הקובץ",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"שינוי שם הקובץ לא נתמך במיקום הזה",Toast.LENGTH_SHORT).show();}}
+    private void addCurrentToPlaylist(){if(list!=null&&list.getCheckedItemPosition()>=0&&list.getCheckedItemPosition()<shownTracks.size())addToPlaylist(shownTracks.get(list.getCheckedItemPosition()));else createPlaylist();}
+    private void createPlaylist(){EditText in=new EditText(this);in.setHint("שם הרשימה");new AlertDialog.Builder(this).setTitle("רשימת השמעה חדשה").setView(in).setPositiveButton("יצירה",(d,w)->{String n=in.getText().toString().trim();if(!n.isEmpty()){long id=db.createPlaylist(n);if(!shownTracks.isEmpty())db.addToPlaylist(id,shownTracks.get(0).key());render();}}).setNegativeButton("ביטול",null).show();}
+    private void addToPlaylist(Track t){ArrayList<String> n=db.playlistNames();ArrayList<Long> ids=db.playlistIds();n.add("＋ רשימה חדשה");String[] a=n.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("הוספה לרשימה").setItems(a,(d,w)->{if(w==n.size()-1){EditText in=new EditText(this);new AlertDialog.Builder(this).setTitle("שם הרשימה").setView(in).setPositiveButton("שמירה",(x,y)->{long id=db.createPlaylist(in.getText().toString());db.addToPlaylist(id,t.key());}).setNegativeButton("ביטול",null).show();}else db.addToPlaylist(ids.get(w),t.key());}).show();}
+    private void saveBookmark(){if(bound){Track t=findCurrent();if(t!=null){db.bookmark(t.key(),service.getPosition(),display(t));Toast.makeText(this,"הסימנייה נשמרה",Toast.LENGTH_SHORT).show();}}}
+    private Track findCurrent(){if(bound)for(Track t:all)if(display(t).equals(service.getTitle()))return t;return null;}
+    private void sleepDialog(){String[] choices={"15 דקות","30 דקות","45 דקות","60 דקות","90 דקות","120 דקות","ביטול טיימר"};new AlertDialog.Builder(this).setTitle("טיימר שינה").setItems(choices,(d,w)->{if(bound){if(w==6)service.setSleepMinutes(0);else service.setSleepMinutes(new int[]{15,30,45,60,90,120}[w]);}}).show();}
+    private void equalizerDialog(){
+        if(!bound){return;}try{if(equalizer!=null)equalizer.release();equalizer=new Equalizer(0,0);short n=equalizer.getNumberOfPresets();String[] p=new String[n];for(short i=0;i<n;i++)p[i]=equalizer.getPresetName(i);new AlertDialog.Builder(this).setTitle("אקולייזר").setItems(p,(d,w)->{try{equalizer.usePreset((short)w);}catch(Exception ignored){}}).setPositiveButton("סגור",null).show();}catch(Exception e){new AlertDialog.Builder(this).setMessage("האקולייזר אינו נתמך במכשיר או ביציאת השמע הזו.").setPositiveButton("אישור",null).show();}
+    }
+    private void settingsDialog(){
+        String[] opts={"מצב לילה","עוצמת שמע","אקולייזר","סריקת מוזיקה מחדש","גיבוי נתונים","שחזור נתונים","הגדרות ערבוב"};
+        new AlertDialog.Builder(this).setTitle("הגדרות").setItems(opts,(d,w)->{
+            if(w==0){night=!night;prefs.edit().putBoolean("night",night).apply();applyTheme();buildUi();scan();}
+            if(w==1)volumeDialog();if(w==2)equalizerDialog();if(w==3)scan();if(w==4)backup();if(w==5)restore();if(w==6){if(bound)service.setShuffle(true);}
         }).show();
     }
-    @Override public boolean onKeyDown(int key,KeyEvent event) {
-        if(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER){ if(list.hasFocus()&&list.getSelectedItemPosition()>=0)playVisible(list.getSelectedItemPosition());else toggle();return true;}
-        if(key==KeyEvent.KEYCODE_DPAD_RIGHT){next();return true;}
-        if(key==KeyEvent.KEYCODE_DPAD_LEFT){previous();return true;}
-        if(key==KeyEvent.KEYCODE_VOLUME_UP||key==KeyEvent.KEYCODE_VOLUME_DOWN)return super.onKeyDown(key,event);
-        return super.onKeyDown(key,event);
+    private void volumeDialog(){int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);SeekBar b=new SeekBar(this);b.setMax(max);b.setProgress(audio.getStreamVolume(AudioManager.STREAM_MUSIC));new AlertDialog.Builder(this).setTitle("עוצמת שמע").setView(b).setPositiveButton("סיום",null).show();b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){audio.setStreamVolume(AudioManager.STREAM_MUSIC,p,0);}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});}
+    private void backup(){try{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/octet-stream");i.putExtra(Intent.EXTRA_TITLE,"music-player-backup.db");startActivityForResult(i,30);}catch(Exception e){Toast.makeText(this,"לא ניתן לפתוח יצירת קובץ",Toast.LENGTH_SHORT).show();}}
+    private void restore(){Intent i=new Intent(Intent.ACTION_GET_CONTENT);i.setType("*/*");startActivityForResult(i,31);}
+    @Override protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);if(c!=RESULT_OK||data==null)return;if(r==30||r==31){try{Uri u=data.getData();if(r==30){InputStream in=new FileInputStream(getDatabasePath("music_library.db"));OutputStream out=getContentResolver().openOutputStream(u);copy(in,out);Toast.makeText(this,"הגיבוי נשמר",Toast.LENGTH_SHORT).show();}else{db.close();InputStream in=getContentResolver().openInputStream(u);OutputStream out=new FileOutputStream(getDatabasePath("music_library.db"));copy(in,out);db=new MusicDb(this);scan();Toast.makeText(this,"הגיבוי שוחזר",Toast.LENGTH_SHORT).show();}}catch(Exception e){Toast.makeText(this,"פעולת הגיבוי נכשלה",Toast.LENGTH_SHORT).show();}}}
+    private void copy(InputStream i,OutputStream o)throws Exception{byte[] b=new byte[8192];int n;while((n=i.read(b))>0)o.write(b,0,n);i.close();o.close();}
+    @Override public boolean onKeyDown(int key,KeyEvent e){
+        if(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER){if(list!=null&&list.hasFocus()&&list.getSelectedItemPosition()>=0){selectRow(list.getSelectedItemPosition());return true;}if(playerScreen){toggle();return true;}return super.onKeyDown(key,e);}
+        if(key==KeyEvent.KEYCODE_DPAD_RIGHT){next();return true;}if(key==KeyEvent.KEYCODE_DPAD_LEFT){previous();return true;}
+        if(key==KeyEvent.KEYCODE_VOLUME_UP||key==KeyEvent.KEYCODE_VOLUME_DOWN)return super.onKeyDown(key,e);
+        return super.onKeyDown(key,e);
     }
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==4&&g.length>0&&g[0]==0)scan();else if(r==4)status.setText("נדרשת הרשאת גישה למוזיקה כדי להציג שירים");}
-    @Override protected void onDestroy(){try{unregisterReceiver(receiver);}catch(Exception ignored){} if(bound)unbindService(connection);super.onDestroy();}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==12&&g.length>0&&g[0]==0)scan();else if(r==12)status.setText("צריך לאשר גישה לקובצי המוזיקה");}
+    @Override protected void onDestroy(){ui.removeCallbacks(ticker);try{unregisterReceiver(receiver);}catch(Exception ignored){}if(bound)unbindService(connection);if(equalizer!=null)equalizer.release();if(db!=null)db.close();super.onDestroy();}
 }
