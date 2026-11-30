@@ -19,7 +19,7 @@ public class MusicService extends Service {
     private AudioManager audio;
     private PowerManager.WakeLock wake;
     private Handler handler=new Handler();
-    private long sleepAt=0;
+    private long sleepAt=0; private float sleepStartVolume=1f;
     private Runnable sleepTask;
     private final AudioManager.OnAudioFocusChangeListener focus=l->{if(player==null)return;if(l<=0){if(player.isPlaying())player.pause();updateNotification();broadcast();}else if(l==AudioManager.AUDIOFOCUS_GAIN){try{player.start();}catch(Exception ignored){}updateNotification();broadcast();}};
     public class LocalBinder extends Binder { MusicService getService(){return MusicService.this;} }
@@ -56,7 +56,7 @@ public class MusicService extends Service {
     public int getAudioSessionId(){try{return player==null?0:player.getAudioSessionId();}catch(Exception e){return 0;}}
     public void seekTo(int p){try{if(player!=null)player.seekTo(Math.max(0,Math.min(p,player.getDuration())));}catch(Exception ignored){}}
     public void seek(int d){seekTo(getPosition()+d);}
-    public void setSleepMinutes(int minutes){if(sleepTask!=null)handler.removeCallbacks(sleepTask);if(minutes<=0){sleepAt=0;broadcast();return;}sleepAt=System.currentTimeMillis()+minutes*60000L;sleepTask=()->{if(System.currentTimeMillis()>=sleepAt){pause();stopForeground(false);sleepAt=0;broadcast();}};handler.postDelayed(sleepTask,minutes*60000L);broadcast();}
+    public void setSleepMinutes(int minutes){if(sleepTask!=null)handler.removeCallbacks(sleepTask);if(player!=null)try{player.setVolume(1f,1f);}catch(Exception ignored){}if(minutes<=0){sleepAt=0;sleepTask=null;broadcast();return;}sleepAt=System.currentTimeMillis()+minutes*60000L;sleepTask=new Runnable(){public void run(){long left=sleepAt-System.currentTimeMillis();if(left<=0){pause();try{if(player!=null)player.setVolume(1f,1f);}catch(Exception ignored){}sleepAt=0;sleepTask=null;broadcast();return;}if(left<=30000&&player!=null&&player.isPlaying()){float v=Math.max(0.05f,left/30000f);try{player.setVolume(v,v);}catch(Exception ignored){}}handler.postDelayed(this,1000);}};handler.postDelayed(sleepTask,1000);broadcast();}
     public long getSleepRemaining(){return sleepAt==0?0:Math.max(0,sleepAt-System.currentTimeMillis());}
     public void stopPlayback(){try{if(player!=null){player.stop();player.release();player=null;}}catch(Exception ignored){}if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);stopForeground(true);title="";broadcast();}
     private void broadcast(){Intent i=new Intent(ACTION_STATE);i.setPackage(getPackageName());sendBroadcast(i);}
