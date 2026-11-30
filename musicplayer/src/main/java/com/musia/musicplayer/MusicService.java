@@ -5,74 +5,72 @@ import android.content.*;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
-import android.content.pm.ServiceInfo;
+import java.util.*;
 
 public class MusicService extends Service {
-    public static final String ACTION_STATE = "com.musia.musicplayer.STATE";
+    public static final String ACTION_STATE="com.musia.musicplayer.STATE";
+    public static final String TOGGLE="music.toggle", NEXT="music.next", PREV="music.prev", STOP="music.stop";
     private MediaPlayer player;
-    private String title = "";
-    private Uri currentUri;
-    private boolean repeat = false;
-    private final IBinder binder = new LocalBinder();
-    public class LocalBinder extends Binder { MusicService getService() { return MusicService.this; } }
-
-    @Override public IBinder onBind(Intent intent) { return binder; }
-    @Override public void onCreate() { super.onCreate(); createChannel(); }
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (Build.VERSION.SDK_INT >= 26) {
-            Notification n = notification();
-            startForeground(7, n);
-        }
-        return START_STICKY;
+    private String title="";
+    private ArrayList<String> uris=new ArrayList<>(), titles=new ArrayList<>();
+    private int index=-1;
+    private boolean repeat=false, shuffle=false;
+    private final IBinder binder=new LocalBinder();
+    private AudioManager audio;
+    private PowerManager.WakeLock wake;
+    private Handler handler=new Handler();
+    private long sleepAt=0;
+    private Runnable sleepTask;
+    private final AudioManager.OnAudioFocusChangeListener focus=l->{if(player==null)return;if(l<=0){if(player.isPlaying())player.pause();updateNotification();broadcast();}else if(l==AudioManager.AUDIOFOCUS_GAIN){try{player.start();}catch(Exception ignored){}updateNotification();broadcast();}};
+    public class LocalBinder extends Binder { MusicService getService(){return MusicService.this;} }
+    @Override public void onCreate(){super.onCreate();audio=(AudioManager)getSystemService(AUDIO_SERVICE);PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"MusiaMusic:Playback");createChannel();registerReceiver(noisy,new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));}
+    private final BroadcastReceiver noisy=new BroadcastReceiver(){public void onReceive(Context c,Intent i){pause();}};
+    @Override public IBinder onBind(Intent i){return binder;}
+    @Override public int onStartCommand(Intent i,int f,int id){
+        if(i!=null){String a=i.getAction();if(TOGGLE.equals(a))toggle();else if(NEXT.equals(a))next();else if(PREV.equals(a))previous();else if(STOP.equals(a))stopPlayback();}
+        startForeground(7,notification());return START_STICKY;
     }
-    public void play(Uri uri, String name) {
-        try {
-            if (player != null) { player.release(); player = null; }
-            currentUri = uri; title = name;
-            player = new MediaPlayer();
-            player.setAudioStreamType(AudioManager.STREAM_MUSIC);
-            player.setDataSource(this, uri);
-            player.setOnPreparedListener(mp -> { mp.start(); updateNotification(); broadcast(); });
-            player.setLooping(repeat);
-            player.setOnCompletionListener(mp -> broadcast());
-            player.setOnErrorListener((mp, what, extra) -> { broadcast(); return true; });
-            player.prepareAsync();
-            broadcast();
-        } catch (Exception e) { broadcast(); }
+    public void setQueue(ArrayList<String> u,ArrayList<String> t,int start){uris=new ArrayList<>(u);titles=new ArrayList<>(t);index=start;}
+    public void playAt(int i){if(i<0||i>=uris.size())return;index=i;play(Uri.parse(uris.get(i)),titles.get(i));}
+    public void play(Uri uri,String name){
+        try{
+            if(player!=null){try{player.reset();player.release();}catch(Exception ignored){}player=null;}
+            audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN);
+            player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);player.setDataSource(this,uri);
+            title=name;player.setOnPreparedListener(mp->{try{mp.setLooping(repeat);mp.start();if(!wake.isHeld())wake.acquire();}catch(Exception ignored){}updateNotification();broadcast();});
+            player.setOnCompletionListener(mp->{if(repeat){try{mp.seekTo(0);mp.start();}catch(Exception ignored){}}else next();});
+            player.setOnErrorListener((mp,w,e)->{broadcast();return true;});
+            player.prepareAsync();startForeground(7,notification());broadcast();
+        }catch(Exception e){broadcast();}
     }
-    public void setRepeat(boolean value) { repeat = value; if (player != null) player.setLooping(value); }
-    public void toggle() {
-        if (player == null) return;
-        if (player.isPlaying()) player.pause(); else player.start();
-        updateNotification(); broadcast();
+    public void toggle(){if(player==null){if(index>=0)playAt(index);return;}if(player.isPlaying())pause();else{try{audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN);player.start();if(!wake.isHeld())wake.acquire();}catch(Exception ignored){}updateNotification();broadcast();}}
+    public void pause(){try{if(player!=null&&player.isPlaying())player.pause();}catch(Exception ignored){}if(wake.isHeld())wake.release();updateNotification();broadcast();}
+    public void next(){if(uris.isEmpty())return;int n=shuffle?new Random().nextInt(uris.size()):(index+1)%uris.size();playAt(n);}
+    public void previous(){if(uris.isEmpty())return;int n=index<=0?uris.size()-1:index-1;playAt(n);}
+    public void setRepeat(boolean b){repeat=b;if(player!=null)try{player.setLooping(b);}catch(Exception ignored){}}
+    public void setShuffle(boolean b){shuffle=b;}
+    public boolean isPlaying(){try{return player!=null&&player.isPlaying();}catch(Exception e){return false;}}
+    public String getTitle(){return title;}
+    public int getPosition(){try{return player==null?0:player.getCurrentPosition();}catch(Exception e){return 0;}}
+    public int getDuration(){try{return player==null?0:player.getDuration();}catch(Exception e){return 0;}}
+    public void seekTo(int p){try{if(player!=null)player.seekTo(Math.max(0,Math.min(p,player.getDuration())));}catch(Exception ignored){}}
+    public void seek(int d){seekTo(getPosition()+d);}
+    public void setSleepMinutes(int minutes){if(sleepTask!=null)handler.removeCallbacks(sleepTask);if(minutes<=0){sleepAt=0;broadcast();return;}sleepAt=System.currentTimeMillis()+minutes*60000L;sleepTask=()->{if(System.currentTimeMillis()>=sleepAt){pause();stopForeground(false);sleepAt=0;broadcast();}};handler.postDelayed(sleepTask,minutes*60000L);broadcast();}
+    public long getSleepRemaining(){return sleepAt==0?0:Math.max(0,sleepAt-System.currentTimeMillis());}
+    public void stopPlayback(){try{if(player!=null){player.stop();player.release();player=null;}}catch(Exception ignored){}if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);stopForeground(true);title="";broadcast();}
+    private void broadcast(){Intent i=new Intent(ACTION_STATE);i.setPackage(getPackageName());sendBroadcast(i);}
+    private PendingIntent action(String a,int id){Intent i=new Intent(this,MusicService.class);i.setAction(a);return PendingIntent.getService(this,id,i,PendingIntent.FLAG_UPDATE_CURRENT);}
+    private void createChannel(){if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel("music","השמעת מוזיקה",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}}
+    private Notification notification(){
+        Intent open=new Intent(this,MainActivity.class);PendingIntent pi=PendingIntent.getActivity(this,1,open,PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"music"):new Notification.Builder(this);
+        b.setContentTitle(title.isEmpty()?"נגן מוזיקה":title).setContentText(isPlaying()?"מתנגן עכשיו":"מושהה")
+         .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(pi).setOngoing(isPlaying())
+         .addAction(android.R.drawable.ic_media_previous,"הקודם",action(PREV,2))
+         .addAction(isPlaying()?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,"הפעל/השהה",action(TOGGLE,3))
+         .addAction(android.R.drawable.ic_media_next,"הבא",action(NEXT,4));
+        return b.build();
     }
-    public void seek(int delta) {
-        if (player == null) return;
-        int p = Math.max(0, Math.min(player.getDuration(), player.getCurrentPosition()+delta));
-        player.seekTo(p); broadcast();
-    }
-    public boolean isPlaying() { return player != null && player.isPlaying(); }
-    public String getTitle() { return title; }
-    public int getPosition() { try { return player == null ? 0 : player.getCurrentPosition(); } catch(Exception e) { return 0; } }
-    public int getDuration() { try { return player == null ? 0 : player.getDuration(); } catch(Exception e) { return 0; } }
-    public void stopPlayback() { if (player != null) { player.stop(); player.release(); player=null; } stopForeground(true); broadcast(); }
-    private void broadcast() { Intent i = new Intent(ACTION_STATE); i.setPackage(getPackageName()); sendBroadcast(i); }
-    private void createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel c = new NotificationChannel("music", "השמעת מוזיקה", NotificationManager.IMPORTANCE_LOW);
-            ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);
-        }
-    }
-    private Notification notification() {
-        Intent open = new Intent(this, MainActivity.class);
-        PendingIntent pi = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "music") : new Notification.Builder(this);
-        return b.setContentTitle(title.isEmpty() ? "נגן מוזיקה" : title)
-                .setContentText(isPlaying() ? "מתנגן עכשיו" : "מושהה")
-                .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(pi).setOngoing(isPlaying()).build();
-    }
-    private void updateNotification() {
-        if (Build.VERSION.SDK_INT >= 26) ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(7, notification());
-    }
-    @Override public void onDestroy() { if (player != null) player.release(); super.onDestroy(); }
+    private void updateNotification(){((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(7,notification());}
+    @Override public void onDestroy(){try{unregisterReceiver(noisy);}catch(Exception ignored){}if(player!=null)player.release();if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);super.onDestroy();}
 }
