@@ -32,6 +32,7 @@ public class MusicDb extends SQLiteOpenHelper {
     public ArrayList<Long> playlistIds(){ArrayList<Long>a=new ArrayList<>();Cursor c=getReadableDatabase().rawQuery("SELECT id FROM playlists ORDER BY name",null);try{while(c.moveToNext())a.add(c.getLong(0));}finally{c.close();}return a;}
     public void addToPlaylist(long id,String uri){ContentValues v=new ContentValues();v.put("playlist_id",id);v.put("uri",uri);v.put("position",System.currentTimeMillis());getWritableDatabase().insert("playlist_items",null,v);}
     public ArrayList<String> playlist(long id){ArrayList<String>a=new ArrayList<>();Cursor c=getReadableDatabase().rawQuery("SELECT uri FROM playlist_items WHERE playlist_id=? ORDER BY position",new String[]{String.valueOf(id)});try{while(c.moveToNext())a.add(c.getString(0));}finally{c.close();}return a;}
+    public void renamePlaylist(long id,String name){ContentValues v=new ContentValues();v.put("name",name);getWritableDatabase().update("playlists",v,"id=?",new String[]{String.valueOf(id)});}
     public void deletePlaylist(long id){SQLiteDatabase d=getWritableDatabase();d.delete("playlist_items","playlist_id=?",new String[]{String.valueOf(id)});d.delete("playlists","id=?",new String[]{String.valueOf(id)});}
     public ArrayList<String> strings(String sql){ArrayList<String>a=new ArrayList<>();Cursor c=getReadableDatabase().rawQuery(sql,null);try{while(c.moveToNext())a.add(c.getString(0));}finally{c.close();}return a;}
 }
