@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(0xff25243a);
+        if (Build.VERSION.SDK_INT >= 21) getWindow().setStatusBarColor(0xff25243a);
         prefs=getSharedPreferences("music",0);
         for (Map.Entry<String,?> e : prefs.getAll().entrySet()) if(e.getValue() instanceof String) names.put(e.getKey(),(String)e.getValue());
         favorites.addAll(prefs.getStringSet("favorites",new HashSet<String>()));
