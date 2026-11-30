@@ -5,6 +5,7 @@ import android.content.*;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
+import android.view.KeyEvent;
 import java.util.*;
 
 public class MusicService extends Service {
