@@ -13,6 +13,7 @@ public final class Id3TagWriter {
 
     public static boolean write(String path, String[] values) {
         if (path == null || values == null || values.length < 8) return false;
+        if (!path.toLowerCase(java.util.Locale.US).endsWith(".mp3")) return false;
         File source = new File(path);
         if (!source.isFile() || !source.canWrite()) return false;
         File parent = source.getParentFile();
