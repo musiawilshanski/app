@@ -16,14 +16,14 @@ public class MusicService extends Service {
     private int index=-1;
     private boolean repeat=false, shuffle=false; private final LinkedList<Integer> recent=new LinkedList<>();
     private final IBinder binder=new LocalBinder();
-    private AudioManager audio;
+    private AudioManager audio; private boolean resumeAfterFocus=false; private ComponentName mediaButtonComponent;
     private PowerManager.WakeLock wake;
     private Handler handler=new Handler();
     private long sleepAt=0,sleepPausedRemaining=0; private boolean sleepPaused=false; private float sleepStartVolume=1f;
     private Runnable sleepTask;
-    private final AudioManager.OnAudioFocusChangeListener focus=l->{if(player==null)return;if(l<=0){if(player.isPlaying())player.pause();updateNotification();broadcast();}else if(l==AudioManager.AUDIOFOCUS_GAIN){try{player.start();}catch(Exception ignored){}updateNotification();broadcast();}};
+    private final AudioManager.OnAudioFocusChangeListener focus=l->{if(player==null)return;if(l==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK){try{player.setVolume(0.25f,0.25f);}catch(Exception ignored){}return;}if(l<=0){resumeAfterFocus=player.isPlaying();if(player.isPlaying())player.pause();updateNotification();broadcast();}else if(l==AudioManager.AUDIOFOCUS_GAIN){try{player.setVolume(1f,1f);if(resumeAfterFocus)player.start();}catch(Exception ignored){}resumeAfterFocus=false;updateNotification();broadcast();}};
     public class LocalBinder extends Binder { MusicService getService(){return MusicService.this;} }
-    @Override public void onCreate(){super.onCreate();audio=(AudioManager)getSystemService(AUDIO_SERVICE);PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"MusiaMusic:Playback");createChannel();registerReceiver(noisy,new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));android.content.SharedPreferences sp=getSharedPreferences("player",0);long end=sp.getLong("sleep_end",0);sleepPaused=sp.getBoolean("sleep_paused",false);sleepPausedRemaining=sp.getLong("sleep_remaining",0);if(end>System.currentTimeMillis()&&!sleepPaused){sleepAt=end;scheduleSleep();}}
+    @Override public void onCreate(){super.onCreate();audio=(AudioManager)getSystemService(AUDIO_SERVICE);PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"MusiaMusic:Playback");createChannel();registerReceiver(noisy,new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));mediaButtonComponent=new ComponentName(this,MediaButtonReceiver.class);try{audio.registerMediaButtonEventReceiver(mediaButtonComponent);}catch(Exception ignored){}android.content.SharedPreferences sp=getSharedPreferences("player",0);long end=sp.getLong("sleep_end",0);sleepPaused=sp.getBoolean("sleep_paused",false);sleepPausedRemaining=sp.getLong("sleep_remaining",0);if(end>System.currentTimeMillis()&&!sleepPaused){sleepAt=end;scheduleSleep();}}
     private final BroadcastReceiver noisy=new BroadcastReceiver(){public void onReceive(Context c,Intent i){pause();}};
     @Override public IBinder onBind(Intent i){return binder;}
     @Override public int onStartCommand(Intent i,int f,int id){
@@ -77,5 +77,6 @@ public class MusicService extends Service {
         return b.build();
     }
     private void updateNotification(){((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(7,notification());}
-    @Override public void onDestroy(){try{unregisterReceiver(noisy);}catch(Exception ignored){}if(player!=null)player.release();if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);super.onDestroy();}
+    public static class MediaButtonReceiver extends BroadcastReceiver { @Override public void onReceive(Context c,Intent i){if(!Intent.ACTION_MEDIA_BUTTON.equals(i.getAction()))return;KeyEvent e=(KeyEvent)i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);if(e==null||e.getAction()!=KeyEvent.ACTION_DOWN)return;String a=null;switch(e.getKeyCode()){case KeyEvent.KEYCODE_MEDIA_PLAY:case KeyEvent.KEYCODE_MEDIA_PAUSE:case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:a=TOGGLE;break;case KeyEvent.KEYCODE_MEDIA_NEXT:a=NEXT;break;case KeyEvent.KEYCODE_MEDIA_PREVIOUS:a=PREV;break;case KeyEvent.KEYCODE_MEDIA_STOP:a=STOP;break;}if(a!=null){Intent s=new Intent(c,MusicService.class);s.setAction(a);if(Build.VERSION.SDK_INT>=26)c.startForegroundService(s);else c.startService(s);}} }
+    @Override public void onDestroy(){try{unregisterReceiver(noisy);}catch(Exception ignored){}try{audio.unregisterMediaButtonEventReceiver(mediaButtonComponent);}catch(Exception ignored){}if(player!=null)player.release();if(wake.isHeld())wake.release();audio.abandonAudioFocus(focus);super.onDestroy();}
 }
