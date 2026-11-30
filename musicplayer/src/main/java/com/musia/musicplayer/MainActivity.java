@@ -130,14 +130,20 @@ public class MainActivity extends Activity {
         if(elapsed!=null){elapsed.setText(duration(service.getPosition()));total.setText(duration(service.getDuration()));if(seek!=null&&!updatingSeek){updatingSeek=true;seek.setMax(Math.max(1,service.getDuration()));seek.setProgress(service.getPosition());updatingSeek=false;}}
     }
     private void showPlayer(){
-        playerScreen=true;root.removeAllViews();LinearLayout head=new LinearLayout(this);head.addView(button("‹ חזרה",v->buildUi()),new LinearLayout.LayoutParams(80,42));head.addView(text("נגן",18,true));root.addView(head);
-        if(!prefs.getBoolean("simple_mode",false)){cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);cover.setImageResource(android.R.drawable.ic_menu_gallery);root.addView(cover,new LinearLayout.LayoutParams(-1,0,2));}else cover=null;
-        TextView title=text(bound?service.getTitle():"אין שיר",18,true);title.setGravity(Gravity.CENTER);root.addView(title);currentTitle=title;
-        currentSub=text("",12,false);currentSub.setGravity(Gravity.CENTER);root.addView(currentSub);Track playing=findCurrent();if(playing!=null){currentSub.setText(playing.artist+" · "+playing.album);showCover(playing);}
-        seek=new SeekBar(this);root.addView(seek);LinearLayout times=new LinearLayout(this);elapsed=text("0:00",10,false);total=text("0:00",10,false);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));times.addView(total);root.addView(times);
+        playerScreen=true;root.removeAllViews();
+        boolean compact=getResources().getDisplayMetrics().heightPixels<=380;
+        int headH=compact?34:42, controlH=compact?40:50, actionH=compact?34:45;
+        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);head.addView(button("‹ חזרה",v->buildUi()),new LinearLayout.LayoutParams(compact?68:80,headH));head.addView(text("נגן",compact?16:18,true));root.addView(head);
+        if(!prefs.getBoolean("simple_mode",false)){
+            cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);cover.setImageResource(android.R.drawable.ic_menu_gallery);
+            root.addView(cover,new LinearLayout.LayoutParams(-1,compact?48:0,compact?0:2));
+        }else cover=null;
+        TextView title=text(bound?service.getTitle():"אין שיר",compact?15:18,true);title.setGravity(Gravity.CENTER);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(title);currentTitle=title;
+        currentSub=text("",compact?10:12,false);currentSub.setGravity(Gravity.CENTER);currentSub.setSingleLine(true);root.addView(currentSub);Track playing=findCurrent();if(playing!=null){currentSub.setText(playing.artist+" · "+playing.album);showCover(playing);}
+        seek=new SeekBar(this);root.addView(seek,new LinearLayout.LayoutParams(-1,compact?28:-2));LinearLayout times=new LinearLayout(this);elapsed=text("0:00",9,false);total=text("0:00",9,false);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));times.addView(total);root.addView(times);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){if(bound)service.seekTo(s.getProgress());}});
-        LinearLayout ctr=new LinearLayout(this);ctr.addView(button("⏮",v->previous()),new LinearLayout.LayoutParams(0,50,1));ctr.addView(button("▶ / ⏸",v->toggle()),new LinearLayout.LayoutParams(0,50,1));ctr.addView(button("⏭",v->next()),new LinearLayout.LayoutParams(0,50,1));ctr.addView(button("עצור",v->{if(bound)service.stopPlayback();}),new LinearLayout.LayoutParams(0,50,1));root.addView(ctr);
-        LinearLayout actions=new LinearLayout(this);actions.addView(button("סימנייה",v->saveBookmark()),new LinearLayout.LayoutParams(0,45,1));actions.addView(button("טיימר",v->sleepDialog()),new LinearLayout.LayoutParams(0,45,1));actions.addView(button("אקולייזר",v->equalizerDialog()),new LinearLayout.LayoutParams(0,45,1));actions.addView(button("תמונה",v->pickCover()),new LinearLayout.LayoutParams(0,45,1));root.addView(actions);applyTheme();refreshPlayer();
+        LinearLayout ctr=new LinearLayout(this);ctr.addView(button("⏮",v->previous()),new LinearLayout.LayoutParams(0,controlH,1));ctr.addView(button("▶ / ⏸",v->toggle()),new LinearLayout.LayoutParams(0,controlH,1));ctr.addView(button("⏭",v->next()),new LinearLayout.LayoutParams(0,controlH,1));ctr.addView(button("עצור",v->{if(bound)service.stopPlayback();}),new LinearLayout.LayoutParams(0,controlH,1));root.addView(ctr);
+        LinearLayout actions=new LinearLayout(this);actions.addView(button("סימנייה",v->saveBookmark()),new LinearLayout.LayoutParams(0,actionH,1));actions.addView(button("טיימר",v->sleepDialog()),new LinearLayout.LayoutParams(0,actionH,1));actions.addView(button("אקולייזר",v->equalizerDialog()),new LinearLayout.LayoutParams(0,actionH,1));actions.addView(button("תמונה",v->pickCover()),new LinearLayout.LayoutParams(0,actionH,1));root.addView(actions);applyTheme();refreshPlayer();
     }
     private void showCover(Track t){if(cover==null)return;try{String p="/";String art=null;Cursor c=getContentResolver().query(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI,new String[]{MediaStore.Audio.Albums.ALBUM_ART},MediaStore.Audio.Albums._ID+"=?",new String[]{String.valueOf(t.albumId)},null);if(c!=null){if(c.moveToFirst())art=c.getString(0);c.close();}String custom=prefs.getString("cover_"+t.key(),null);if(custom!=null)cover.setImageURI(Uri.parse(custom));else if(art!=null)cover.setImageURI(Uri.fromFile(new File(art)));}catch(Exception ignored){}}
     private void pickCover(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("image/*");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,32);}
@@ -154,9 +160,21 @@ public class MainActivity extends Activity {
         for(int i=0;i<8;i++){TextView l=text(labels[i],11,true);box.addView(l);inputs[i]=new EditText(this);inputs[i].setSingleLine(true);inputs[i].setText(values[i]==null?"":values[i]);box.addView(inputs[i]);}
         CheckBox rename=new CheckBox(this);rename.setText("לשנות גם את שם הקובץ המקורי (אם אפשר)");box.addView(rename);
         ScrollView sc=new ScrollView(this);sc.addView(box);
-        new AlertDialog.Builder(this).setTitle("עריכת פרטי שיר").setMessage("הפרטים נשמרים בנגן. תגיות הקובץ המקוריות לא משתנות; אפשר לנסות לשנות גם את שם הקובץ עצמו.")
-          .setView(sc).setPositiveButton("שמירה",(d,w)->{String[] v=new String[8];for(int i=0;i<8;i++)v[i]=inputs[i].getText().toString().trim();db.saveEdit(t.key(),v);t.title=v[0];t.artist=v[1];t.album=v[2];t.genre=v[3];t.year=v[4];t.comment=v[5];t.albumArtist=v[6];t.trackNo=v[7];if(rename.isChecked())renameFile(t);render();})
-          .setNegativeButton("ביטול",null).show();
+        new AlertDialog.Builder(this).setTitle("עריכת פרטי שיר").setMessage("השמירה תנסה לעדכן גם את תגיות ה-MP3 המקוריות (כולל עברית). אם אין הרשאת כתיבה לקובץ, העריכה תישמר בנגן בלבד.")
+          .setView(sc).setPositiveButton("שמירה",(d,w)->{
+              final String[] v=new String[8];for(int i=0;i<8;i++)v[i]=inputs[i].getText().toString().trim();
+              db.saveEdit(t.key(),v);t.title=v[0];t.artist=v[1];t.album=v[2];t.genre=v[3];t.year=v[4];t.comment=v[5];t.albumArtist=v[6];t.trackNo=v[7];render();
+              final boolean renameFile=rename.isChecked();
+              new AsyncTask<Void,Void,Boolean>(){
+                  protected Boolean doInBackground(Void... ignored){return Id3TagWriter.write(t.path,v);}
+                  protected void onPostExecute(Boolean saved){
+                      if(saved){android.media.MediaScannerConnection.scanFile(MainActivity.this,new String[]{t.path},new String[]{"audio/mpeg"},null);Toast.makeText(MainActivity.this,"תגיות השיר נשמרו בקובץ",Toast.LENGTH_LONG).show();}
+                      else Toast.makeText(MainActivity.this,"העריכה נשמרה בנגן, אך לא ניתן היה לכתוב תגיות לקובץ המקורי",Toast.LENGTH_LONG).show();
+                      if(renameFile)renameFile(t);
+                      scan();
+                  }
+              }.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+          }).setNegativeButton("ביטול",null).show();
     }
     private void renameFile(Track t){try{File old=new File(t.path);String ext="";int dot=old.getName().lastIndexOf('.');if(dot>=0)ext=old.getName().substring(dot);File next=new File(old.getParentFile(),t.title.replaceAll("[\\\\/:*?\"<>|]","_")+ext);if(old.renameTo(next)){ContentValues cv=new ContentValues();cv.put(MediaStore.Audio.Media.DATA,next.getAbsolutePath());cv.put(MediaStore.Audio.Media.TITLE,t.title);getContentResolver().update(t.uri,cv,null,null);t.path=next.getAbsolutePath();}else Toast.makeText(this,"לא ניתן לשנות את שם הקובץ",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"שינוי שם הקובץ לא נתמך במיקום הזה",Toast.LENGTH_SHORT).show();}}
     private void addCurrentToPlaylist(){if(list!=null&&list.getSelectedItemPosition()>=0&&list.getSelectedItemPosition()<shownTracks.size())addToPlaylist(shownTracks.get(list.getSelectedItemPosition()));else createPlaylist();}
