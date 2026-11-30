@@ -210,10 +210,25 @@ public class MainActivity extends Activity {
     private void copy(InputStream i,OutputStream o)throws Exception{byte[] b=new byte[8192];int n;while((n=i.read(b))>0)o.write(b,0,n);i.close();o.close();}
     @Override public void onBackPressed(){if(playerScreen){buildUi();return;}if(folderFilter!=null||albumFilter!=null||artistFilter!=null){folderFilter=null;albumFilter=null;artistFilter=null;render();return;}super.onBackPressed();}
     @Override public boolean onKeyLongPress(int key,KeyEvent e){if(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER){if(playerScreen){new AlertDialog.Builder(this).setTitle("אפשרויות נגן").setItems(new String[]{"טיימר שינה","אקולייזר","שמירת סימנייה","הגדרות"},(d,w)->{if(w==0)sleepDialog();if(w==1)equalizerDialog();if(w==2)saveBookmark();if(w==3)settingsDialog();}).show();return true;}if(list!=null&&list.hasFocus()&&list.getSelectedItemPosition()>=0){int p=list.getSelectedItemPosition();if(section.getSelectedItemPosition()==4)playlistMenu(p);else if(section.getSelectedItemPosition()==8)queueMenu(p);else trackMenu(p);return true;}}return super.onKeyLongPress(key,e);}
-    @Override public boolean onKeyDown(int key,KeyEvent e){if((key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER)&&e.getRepeatCount()==0)e.startTracking();
-        if(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER){if(playerScreen){toggle();return true;}if(list!=null&&list.hasFocus()&&list.getSelectedItemPosition()>=0){selectRow(list.getSelectedItemPosition());return true;}return super.onKeyDown(key,e);}
-        if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_UP){if(bound)service.seek(10000);return true;}if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_DOWN){if(bound)service.seek(-10000);return true;}
-        if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_RIGHT){next();return true;}if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_LEFT){previous();return true;}
+    @Override public boolean onKeyDown(int key,KeyEvent e){
+        if((key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER)&&e.getRepeatCount()==0)e.startTracking();
+        if(playerScreen&& (key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER)){toggle();return true;}
+        if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_UP){if(bound)service.seek(10000);return true;}
+        if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_DOWN){if(bound)service.seek(-10000);return true;}
+        if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_RIGHT){next();return true;}
+        if(playerScreen&&key==KeyEvent.KEYCODE_DPAD_LEFT){previous();return true;}
+        if(!playerScreen&&key==KeyEvent.KEYCODE_DPAD_DOWN&&search!=null&&search.hasFocus()){
+            if(list!=null){list.requestFocus();if(list.getCount()>0&&list.getSelectedItemPosition()<0)list.setSelection(0);}return true;
+        }
+        if(!playerScreen&&key==KeyEvent.KEYCODE_DPAD_UP&&list!=null&&list.hasFocus()&&list.getSelectedItemPosition()<=0){
+            if(search!=null)search.requestFocus();return true;
+        }
+        if(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER){
+            if(!playerScreen&&search!=null&&search.hasFocus()){
+                if(list!=null){list.requestFocus();if(list.getCount()>0)list.setSelection(0);}return true;
+            }
+            if(!playerScreen&&list!=null&&list.hasFocus()&&list.getSelectedItemPosition()>=0){selectRow(list.getSelectedItemPosition());return true;}
+        }
         if(key==KeyEvent.KEYCODE_VOLUME_UP||key==KeyEvent.KEYCODE_VOLUME_DOWN)return super.onKeyDown(key,e);
         return super.onKeyDown(key,e);
     }
