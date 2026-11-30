@@ -40,7 +40,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().setStatusBarColor(0xff25243a);
         prefs=getSharedPreferences("music",0);
-        names.putAll((Map)prefs.getAll());
+        for (Map.Entry<String,?> e : prefs.getAll().entrySet()) if(e.getValue() instanceof String) names.put(e.getKey(),(String)e.getValue());
+        favorites.addAll(prefs.getStringSet("favorites",new HashSet<String>()));
         setContentView(buildUi());
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE") != 0)
             requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE"}, 4);
@@ -59,7 +60,7 @@ public class MainActivity extends Activity {
         root.addView(controls);
         LinearLayout extras=new LinearLayout(this); extras.setGravity(Gravity.CENTER);
         addButton(extras, "ערבוב",v->{shuffle=!shuffle; status.setText(shuffle?"ערבוב פעיל":"ערבוב כבוי");});
-        addButton(extras, "חזרה",v->{repeat=!repeat; status.setText(repeat?"חזרה פעילה":"חזרה כבויה");});
+        addButton(extras, "חזרה",v->{repeat=!repeat;if(bound)service.setRepeat(repeat); status.setText(repeat?"חזרה פעילה":"חזרה כבויה");});
         addButton(extras, "שינה",v->sleepDialog());
         root.addView(extras);
         search=new EditText(this); search.setSingleLine(true); search.setTextSize(14); search.setHint("חיפוש שיר או אמן"); root.addView(search);
@@ -114,7 +115,7 @@ public class MainActivity extends Activity {
         EditText input=new EditText(this); input.setSingleLine(true); input.setText(shown(t)); input.setSelectAllOnFocus(true);
         new AlertDialog.Builder(this).setTitle("עריכת שם השיר").setMessage("השינוי יישמר בנגן בלבד, ולא ישנה את תגיות הקובץ המקורי.")
             .setView(input).setPositiveButton("שמירה",(d,w)->{names.put(t.key(),input.getText().toString().trim());prefs.edit().putString(t.key(),input.getText().toString().trim()).apply();render();})
-            .setNeutralButton(favorites.contains(t.key())?"הסר ממועדפים":"הוסף למועדפים",(d,w)->{if(!favorites.add(t.key()))favorites.remove(t.key());render();})
+            .setNeutralButton(favorites.contains(t.key())?"הסר ממועדפים":"הוסף למועדפים",(d,w)->{if(!favorites.add(t.key()))favorites.remove(t.key());prefs.edit().putStringSet("favorites",new HashSet<String>(favorites)).apply();render();})
             .setNegativeButton("ביטול",null).show();
     }
     private void sleepDialog(){
@@ -122,7 +123,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("טיימר שינה").setItems(choices,(d,w)->{
             if(w==4){getPreferences(0).edit().remove("sleepAt").apply();status.setText("טיימר בוטל");return;}
             long end=System.currentTimeMillis()+(w+1)*15L*60L*1000L; getPreferences(0).edit().putLong("sleepAt",end).apply();
-            new Handler().postDelayed(()->{if(System.currentTimeMillis()>=getPreferences(0).getLong("sleepAt",0)&&bound){service.toggle();getPreferences(0).edit().remove("sleepAt").apply();}},(w+1)*15L*60L*1000L);
+            new Handler().postDelayed(()->{if(System.currentTimeMillis()>=getPreferences(0).getLong("sleepAt",0)&&bound){service.stopPlayback();getPreferences(0).edit().remove("sleepAt").apply();}},(w+1)*15L*60L*1000L);
             status.setText("טיימר שינה הופעל");
         }).show();
     }
