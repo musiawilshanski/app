@@ -33,7 +33,7 @@ public class MusicService extends Service {
         if(i!=null){String a=i.getAction();if(TOGGLE.equals(a))toggle();else if(NEXT.equals(a))next();else if(PREV.equals(a))previous();else if(STOP.equals(a))stopPlayback();}
         startForeground(7,notification());return START_STICKY;
     }
-    public void setQueue(ArrayList<String> u,ArrayList<String> t,int start){uris=new ArrayList<>(u);titles=new ArrayList<>(t);index=start;savePlaybackState();}
+    public void setQueue(ArrayList<String> u,ArrayList<String> t,int start){String old=(index>=0&&index<uris.size())?uris.get(index):"";uris=new ArrayList<>(u);titles=new ArrayList<>(t);index=start;String now=(index>=0&&index<uris.size())?uris.get(index):"";if(!now.equals(old)){pendingSeek=0;getSharedPreferences("player",0).edit().putString("resume_uri",now).putInt("saved_position",0).apply();}savePlaybackState();}
     public void playAt(int i){if(i<0||i>=uris.size())return;index=i;String saved=getSharedPreferences("player",0).getString("resume_uri","");pendingSeek=uris.get(i).equals(saved)?getSharedPreferences("player",0).getInt("saved_position",0):0;play(Uri.parse(uris.get(i)),titles.get(i));}
     public void play(Uri uri,String name){
         try{
