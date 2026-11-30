@@ -40,7 +40,7 @@ public class MusicService extends Service {
             if(player!=null){try{player.reset();player.release();}catch(Exception ignored){}player=null;}
             audio.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN);
             player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);player.setDataSource(this,uri);
-            title=name;player.setOnPreparedListener(mp->{try{mp.setLooping(repeat);if(pendingSeek>0){mp.seekTo(pendingSeek);pendingSeek=0;}mp.start();if(!wake.isHeld())wake.acquire();catch(Exception ignored){}updateNotification();broadcast();});
+            title=name;player.setOnPreparedListener(mp->{try{mp.setLooping(repeat);if(pendingSeek>0){mp.seekTo(pendingSeek);pendingSeek=0;}mp.start();if(!wake.isHeld())wake.acquire();}catch(Exception ignored){}updateNotification();broadcast();});
             player.setOnCompletionListener(mp->{if(repeat){try{mp.seekTo(0);mp.start();}catch(Exception ignored){}}else if(index+1<uris.size())next();else if(repeatAll)playAt(0);else{updateNotification();broadcast();}});
             player.setOnErrorListener((mp,w,e)->{broadcast();return true;});
             player.prepareAsync();startForeground(7,notification());broadcast();
