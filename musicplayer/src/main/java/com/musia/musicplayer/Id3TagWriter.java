@@ -23,9 +23,11 @@ public final class Id3TagWriter {
             long length = source.length();
             RandomAccessFile in = new RandomAccessFile(source, "r");
             long audioStart = 0;
+            byte[] oldHeader = null;
             if (length >= 10) {
                 byte[] header = new byte[10];
                 in.readFully(header);
+                oldHeader = header;
                 if (header[0] == 'I' && header[1] == 'D' && header[2] == '3') {
                     int tagSize = syncSafe(header[6], header[7], header[8], header[9]);
                     audioStart = 10L + tagSize;
@@ -39,6 +41,7 @@ public final class Id3TagWriter {
             }
 
             ByteArrayOutputStream frames = new ByteArrayOutputStream();
+            preserveArtworkFrame(frames, in, oldHeader, audioStart);
             addTextFrame(frames, "TIT2", values[0]);
             addTextFrame(frames, "TPE1", values[1]);
             addTextFrame(frames, "TALB", values[2]);
@@ -83,6 +86,45 @@ public final class Id3TagWriter {
             if (temp.exists()) temp.delete();
             if (backup.exists() && !source.exists()) backup.renameTo(source);
             return false;
+        }
+    }
+
+    private static void preserveArtworkFrame(ByteArrayOutputStream out, RandomAccessFile in, byte[] header, long tagEnd) throws IOException {
+        if (header == null || header[0] != 'I' || header[1] != 'D' || header[2] != '3') return;
+        int version = header[3] & 0xff;
+        if (version < 3 || (header[5] & 0x80) != 0) return;
+        long pos = 10;
+        if ((header[5] & 0x40) != 0) {
+            in.seek(pos);
+            byte[] ext = new byte[4];
+            in.readFully(ext);
+            int extSize = version == 4 ? syncSafe(ext[0], ext[1], ext[2], ext[3])
+                    : ((ext[0] & 255) << 24) | ((ext[1] & 255) << 16) | ((ext[2] & 255) << 8) | (ext[3] & 255);
+            pos += version == 4 ? extSize : 4L + extSize;
+        }
+        while (pos + 10 <= tagEnd) {
+            in.seek(pos);
+            byte[] fh = new byte[10];
+            in.readFully(fh);
+            String id = new String(fh, 0, 4, "US-ASCII");
+            if (id.trim().length() == 0) break;
+            boolean valid = true;
+            for (int i = 0; i < 4; i++) {
+                char ch = id.charAt(i);
+                if (!(ch >= 'A' && ch <= 'Z') && !(ch >= '0' && ch <= '9')) valid = false;
+            }
+            if (!valid) break;
+            int size = version == 4 ? syncSafe(fh[4], fh[5], fh[6], fh[7])
+                    : ((fh[4] & 255) << 24) | ((fh[5] & 255) << 16) | ((fh[6] & 255) << 8) | (fh[7] & 255);
+            if (size < 0 || pos + 10L + size > tagEnd) break;
+            if ("APIC".equals(id) && fh[8] == 0 && fh[9] == 0) {
+                byte[] payload = new byte[size];
+                in.readFully(payload);
+                out.write("APIC".getBytes("US-ASCII"));
+                out.write(new byte[]{(byte)(size >> 24), (byte)(size >> 16), (byte)(size >> 8), (byte)size, 0, 0});
+                out.write(payload);
+            }
+            pos += 10L + size;
         }
     }
 
