@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [ main ]
+    branches: [ main, "feature/music-player" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,9 +29,15 @@ jobs:
           gradle-version: '8.9'
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Upload translator APK
         uses: actions/upload-artifact@v4
         with:
-          name: Mila-debug-apk
+          name: Mila-translator-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload music player APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicPlayer-debug-apk
+          path: musicplayer/build/outputs/apk/debug/musicplayer-debug.apk
           if-no-files-found: error
