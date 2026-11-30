@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         ui.post(ticker);
     }
     private int bg(){return night?0xff171722:0xfff5f4f8;} private int fg(){return night?0xfff1efff:0xff28263b;} private int muted(){return night?0xffb6b3c7:0xff777487;}
-    private TextView text(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(fg());if(bold)t.setTypeface(null,1);return t;}
+    private TextView text(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size*prefs.getFloat("text_scale",1f));t.setTextColor(fg());if(bold)t.setTypeface(null,1);return t;}
     private void buildUi(){
         playerScreen=false;
         root=new LinearLayout(this);root.setOrientation(1);root.setPadding(7,5,7,3);root.setBackgroundColor(bg());setContentView(root);
@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         list.setOnItemClickListener((p,v,pos,id)->selectRow(pos));list.setOnItemLongClickListener((p,v,pos,id)->{if(section.getSelectedItemPosition()==4){playlistMenu(pos);return true;}if(section.getSelectedItemPosition()==8){queueMenu(pos);return true;}trackMenu(pos);return true;});
         applyTheme();list.setFocusable(true);list.setFocusableInTouchMode(true);
     }
-    private Button button(String s,View.OnClickListener l){Button b=new Button(this);b.setText(s);b.setTextSize(12);b.setPadding(2,0,2,0);b.setOnClickListener(l);return b;}
+    private Button button(String s,View.OnClickListener l){Button b=new Button(this);b.setText(s);b.setTextSize(12*prefs.getFloat("text_scale",1f));b.setPadding(2,0,2,0);b.setOnClickListener(l);return b;}
     private void applyTheme(){root.setBackgroundColor(bg());}
     private void scan(){
         if(scanning)return;scanning=true;status.setText("סורק מוזיקה…");
@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
     }
     private void showPlayer(){
         playerScreen=true;root.removeAllViews();LinearLayout head=new LinearLayout(this);head.addView(button("‹ חזרה",v->buildUi()),new LinearLayout.LayoutParams(80,42));head.addView(text("נגן",18,true));root.addView(head);
-        cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);cover.setImageResource(android.R.drawable.ic_menu_gallery);root.addView(cover,new LinearLayout.LayoutParams(-1,0,2));
+        if(!prefs.getBoolean("simple_mode",false)){cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);cover.setImageResource(android.R.drawable.ic_menu_gallery);root.addView(cover,new LinearLayout.LayoutParams(-1,0,2));}else cover=null;
         TextView title=text(bound?service.getTitle():"אין שיר",18,true);title.setGravity(Gravity.CENTER);root.addView(title);currentTitle=title;
         currentSub=text("",12,false);currentSub.setGravity(Gravity.CENTER);root.addView(currentSub);Track playing=findCurrent();if(playing!=null){currentSub.setText(playing.artist+" · "+playing.album);showCover(playing);}
         seek=new SeekBar(this);root.addView(seek);LinearLayout times=new LinearLayout(this);elapsed=text("0:00",10,false);total=text("0:00",10,false);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));times.addView(total);root.addView(times);
@@ -165,14 +165,15 @@ public class MainActivity extends Activity {
         if(!bound){return;}try{if(equalizer!=null)equalizer.release();equalizer=new Equalizer(0,service.getAudioSessionId());short n=equalizer.getNumberOfPresets();String[] p=new String[n];for(short i=0;i<n;i++)p[i]=equalizer.getPresetName(i);new AlertDialog.Builder(this).setTitle("אקולייזר").setItems(p,(d,w)->{try{equalizer.usePreset((short)w);}catch(Exception ignored){}}).setPositiveButton("סגור",null).show();}catch(Exception e){new AlertDialog.Builder(this).setMessage("האקולייזר אינו נתמך במכשיר או ביציאת השמע הזו.").setPositiveButton("אישור",null).show();}
     }
     private void settingsDialog(){
-        String[] opts={"מצב לילה","עוצמת שמע","אקולייזר","סריקת מוזיקה מחדש","גיבוי נתונים","שחזור נתונים","הפעל/כבה ערבוב חכם","הפעל/כבה חזרה על שיר","סדר השירים","בחירת תיקיות לסריקה / החרגה","התעלם מקבצים קצרים","איפוס הגדרות"};
+        String[] opts={"מצב לילה","עוצמת שמע","אקולייזר","סריקת מוזיקה מחדש","גיבוי נתונים","שחזור נתונים","הפעל/כבה ערבוב חכם","הפעל/כבה חזרה על שיר","סדר השירים","בחירת תיקיות לסריקה / החרגה","התעלם מקבצים קצרים","מצב פשוט","גודל טקסט","איפוס הגדרות"};
         new AlertDialog.Builder(this).setTitle("הגדרות").setItems(opts,(d,w)->{
             if(w==0){night=!night;prefs.edit().putBoolean("night",night).apply();applyTheme();buildUi();scan();}
-            if(w==1)volumeDialog();if(w==2)equalizerDialog();if(w==3)scan();if(w==4)backup();if(w==5)restore();if(w==6){boolean sh=!prefs.getBoolean("shuffle",false);prefs.edit().putBoolean("shuffle",sh).apply();if(bound)service.setShuffle(sh);Toast.makeText(this,sh?"ערבוב חכם הופעל":"ערבוב חכם בוטל",Toast.LENGTH_SHORT).show();}if(w==7){boolean rp=!prefs.getBoolean("repeat",false);prefs.edit().putBoolean("repeat",rp).apply();if(bound)service.setRepeat(rp);Toast.makeText(this,rp?"חזרה על שיר הופעלה":"חזרה בוטלה",Toast.LENGTH_SHORT).show();}if(w==8)sortDialog();if(w==9)folderExclusionsDialog();if(w==10)minimumDurationDialog();if(w==11)new AlertDialog.Builder(this).setMessage("לאפס הגדרות? המועדפים והרשימות לא יימחקו.").setPositiveButton("איפוס",(x,y)->{prefs.edit().clear().apply();night=false;scan();}).setNegativeButton("ביטול",null).show();
+            if(w==1)volumeDialog();if(w==2)equalizerDialog();if(w==3)scan();if(w==4)backup();if(w==5)restore();if(w==6){boolean sh=!prefs.getBoolean("shuffle",false);prefs.edit().putBoolean("shuffle",sh).apply();if(bound)service.setShuffle(sh);Toast.makeText(this,sh?"ערבוב חכם הופעל":"ערבוב חכם בוטל",Toast.LENGTH_SHORT).show();}if(w==7){boolean rp=!prefs.getBoolean("repeat",false);prefs.edit().putBoolean("repeat",rp).apply();if(bound)service.setRepeat(rp);Toast.makeText(this,rp?"חזרה על שיר הופעלה":"חזרה בוטלה",Toast.LENGTH_SHORT).show();}if(w==8)sortDialog();if(w==9)folderExclusionsDialog();if(w==10)minimumDurationDialog();if(w==11){prefs.edit().putBoolean("simple_mode",!prefs.getBoolean("simple_mode",false)).apply();if(playerScreen)showPlayer();else buildUi();}if(w==12)textSizeDialog();if(w==13)new AlertDialog.Builder(this).setMessage("לאפס הגדרות? המועדפים והרשימות לא יימחקו.").setPositiveButton("איפוס",(x,y)->{prefs.edit().clear().apply();night=false;scan();}).setNegativeButton("ביטול",null).show();
         }).show();
     }
     private void folderExclusionsDialog(){TreeSet<String> dirs=new TreeSet<>();for(Track t:all)dirs.add(folder(t));String[] names=dirs.toArray(new String[0]);Set<String> saved=new HashSet<>(prefs.getStringSet("excluded_folders",new HashSet<String>()));boolean[] checked=new boolean[names.length];for(int i=0;i<names.length;i++)checked[i]=!saved.contains(names[i]);new AlertDialog.Builder(this).setTitle("תיקיות לסריקה").setMultiChoiceItems(names,checked,(d,w,on)->{if(on)saved.remove(names[w]);else saved.add(names[w]);}).setPositiveButton("שמירה",(d,w)->{prefs.edit().putStringSet("excluded_folders",saved).apply();scan();}).setNegativeButton("ביטול",null).show();}
     private void minimumDurationDialog(){String[] a={"ללא סינון","פחות מ-10 שניות","פחות מ-30 שניות","פחות מדקה"};new AlertDialog.Builder(this).setTitle("התעלמות מקבצים קצרים").setItems(a,(d,w)->{long[] v={0,10000,30000,60000};prefs.edit().putLong("min_duration",v[w]).apply();scan();}).show();}
+    private void textSizeDialog(){String[] a={"קטן","רגיל","גדול"};new AlertDialog.Builder(this).setTitle("גודל טקסט").setItems(a,(d,w)->{prefs.edit().putFloat("text_scale",new float[]{0.9f,1f,1.15f}[w]).apply();if(playerScreen)showPlayer();else buildUi();}).show();}
     private void sortDialog(){String[] a={"לפי שם השיר","לפי אמן","לפי אלבום","החדשים קודם"};new AlertDialog.Builder(this).setTitle("מיון ספרייה").setItems(a,(d,w)->{prefs.edit().putInt("sort",w).apply();scan();}).show();}
     private void volumeDialog(){int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);SeekBar b=new SeekBar(this);b.setMax(max);b.setProgress(audio.getStreamVolume(AudioManager.STREAM_MUSIC));new AlertDialog.Builder(this).setTitle("עוצמת שמע").setView(b).setPositiveButton("סיום",null).show();b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){audio.setStreamVolume(AudioManager.STREAM_MUSIC,p,0);}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});}
     private void backup(){try{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/octet-stream");i.putExtra(Intent.EXTRA_TITLE,"music-player-backup.db");startActivityForResult(i,30);}catch(Exception e){Toast.makeText(this,"לא ניתן לפתוח יצירת קובץ",Toast.LENGTH_SHORT).show();}}
