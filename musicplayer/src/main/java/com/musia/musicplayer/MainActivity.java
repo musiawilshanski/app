@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     private Spinner section; private EditText search; private ListView list; private TextView currentTitle,currentSub,status,elapsed,total;
     private SeekBar seek; private ImageView cover; private LinearLayout root,controls;
     private ArrayAdapter<String> adapter; private ArrayList<String> rows=new ArrayList<>();
-    private String folderFilter=null,albumFilter=null; private long selectedAlbum=-1; private final HashSet<String> favoriteCache=new HashSet<>(); private boolean scanning=false; private Equalizer equalizer;
+    private String folderFilter=null,albumFilter=null,artistFilter=null; private long selectedAlbum=-1; private final HashSet<String> favoriteCache=new HashSet<>(); private boolean scanning=false; private Equalizer equalizer;
     private AudioManager audio; private SharedPreferences prefs;
     private final Handler ui=new Handler();
     private boolean updatingSeek=false;
@@ -60,13 +60,13 @@ public class MainActivity extends Activity {
         mini.addView(button("נגן",v->showPlayer()),new LinearLayout.LayoutParams(0,40,1));root.addView(mini);
         status=text("טוען מוזיקה…",10,false);status.setTextColor(muted());root.addView(status);
         LinearLayout nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);
-        section=new Spinner(this);String[] sections={"כל השירים","אלבומים","תיקיות","רשימות השמעה","מועדפים","היסטוריה","סימניות","תור"};section.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,sections));
+        section=new Spinner(this);String[] sections={"כל השירים","אלבומים","אמנים","תיקיות","רשימות השמעה","מועדפים","היסטוריה","סימניות","תור"};section.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,sections));
         nav.addView(section,new LinearLayout.LayoutParams(0,42,1));nav.addView(button("＋",v->addCurrentToPlaylist()),new LinearLayout.LayoutParams(40,40));root.addView(nav);
         search=new EditText(this);search.setSingleLine(true);search.setTextSize(13);search.setPadding(6,0,6,0);search.setHint("חיפוש שיר / אמן / אלבום");root.addView(search,new LinearLayout.LayoutParams(-1,42));
         list=new ListView(this);adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows);list.setAdapter(adapter);list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         section.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){render();}});
         search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){render();}public void afterTextChanged(android.text.Editable e){}});
-        list.setOnItemClickListener((p,v,pos,id)->selectRow(pos));list.setOnItemLongClickListener((p,v,pos,id)->{if(section.getSelectedItemPosition()==3){playlistMenu(pos);return true;}if(section.getSelectedItemPosition()==7){queueMenu(pos);return true;}trackMenu(pos);return true;});
+        list.setOnItemClickListener((p,v,pos,id)->selectRow(pos));list.setOnItemLongClickListener((p,v,pos,id)->{if(section.getSelectedItemPosition()==4){playlistMenu(pos);return true;}if(section.getSelectedItemPosition()==8){queueMenu(pos);return true;}trackMenu(pos);return true;});
         applyTheme();list.setFocusable(true);list.setFocusableInTouchMode(true);
     }
     private Button button(String s,View.OnClickListener l){Button b=new Button(this);b.setText(s);b.setTextSize(12);b.setPadding(2,0,2,0);b.setOnClickListener(l);return b;}
@@ -88,12 +88,12 @@ public class MainActivity extends Activity {
     private void render(){
         if(adapter==null)return;rows.clear();shownTracks.clear();int mode=section.getSelectedItemPosition();String q=search.getText().toString().toLowerCase(Locale.getDefault());
         if(mode==1){Set<Long> ids=new LinkedHashSet<>();for(Track t:all)ids.add(t.albumId);for(Long id:ids){Track t=firstAlbum(id);if(t!=null)rows.add("▣  "+t.album+"\n"+t.artist+" · "+countAlbum(id)+" שירים");}}
-        else if(mode==2){TreeSet<String> dirs=new TreeSet<>();for(Track t:all)dirs.add(folder(t));for(String d:dirs)rows.add("▰  "+d);}
+        else if(mode==2){TreeSet<String> artists=new TreeSet<>();for(Track t:all)artists.add(t.artist==null||t.artist.length()==0?"אמן לא ידוע":t.artist);for(String a:artists)rows.add("♬  "+a+" · "+countArtist(a)+" שירים");}else if(mode==3){TreeSet<String> dirs=new TreeSet<>();for(Track t:all)dirs.add(folder(t));for(String d:dirs)rows.add("▰  "+d);}
         else{
             ArrayList<String> filter=null;
-            if(mode==4)filter=db.favorites();if(mode==5)filter=db.history();if(mode==6)filter=db.bookmarks();if(mode==7){filter=null;for(Track t:queue){shownTracks.add(t);rows.add((favoriteCache.contains(t.key())?"★ ":"")+display(t)+"\n"+t.artist+"  ·  "+duration(t.duration));}adapter.notifyDataSetChanged();return;}
-            if(mode==3){ArrayList<String> ps=db.playlistNames();for(String p:ps)rows.add("♫  "+p); }
-            else for(Track t:all){boolean include=true;if(mode==4)include=filter.contains(t.key());if(mode==5)include=filter.contains(t.key());if(mode==6)include=filter.contains(t.key());if(mode==7)include=queue.contains(t);if(folderFilter!=null)include=folder(t).equals(folderFilter);if(albumFilter!=null)include=t.album.equals(albumFilter);
+            if(mode==5)filter=db.favorites();if(mode==6)filter=db.history();if(mode==7)filter=db.bookmarks();if(mode==8){filter=null;for(Track t:queue){shownTracks.add(t);rows.add((favoriteCache.contains(t.key())?"★ ":"")+display(t)+"\n"+t.artist+"  ·  "+duration(t.duration));}adapter.notifyDataSetChanged();return;}
+            if(mode==4){ArrayList<String> ps=db.playlistNames();for(String p:ps)rows.add("♫  "+p); }
+            else for(Track t:all){boolean include=true;if(mode==5)include=filter.contains(t.key());if(mode==6)include=filter.contains(t.key());if(mode==7)include=filter.contains(t.key());if(artistFilter!=null)include=include&&t.artist.equals(artistFilter);if(folderFilter!=null)include=folder(t).equals(folderFilter);if(albumFilter!=null)include=t.album.equals(albumFilter);
                 if(include&&(display(t)+" "+t.artist+" "+t.album+" "+t.genre).toLowerCase(Locale.getDefault()).contains(q)){shownTracks.add(t);rows.add((favoriteCache.contains(t.key())?"★ ":"")+display(t)+"\n"+t.artist+"  ·  "+duration(t.duration));}}
         }
         adapter.notifyDataSetChanged();
@@ -103,13 +103,13 @@ public class MainActivity extends Activity {
     private String folder(Track t){if(t.path==null)return "לא ידוע";int i=t.path.lastIndexOf('/');return i>0?t.path.substring(0,i):"לא ידוע";}
     private String duration(long ms){long s=ms/1000;return String.format(Locale.getDefault(),"%d:%02d",s/60,s%60);}
     private Track firstAlbum(long id){for(Track t:all)if(t.albumId==id)return t;return null;}
-    private int countAlbum(long id){int n=0;for(Track t:all)if(t.albumId==id)n++;return n;}
+    private int countAlbum(long id){int n=0;for(Track t:all)if(t.albumId==id)n++;return n;}private int countArtist(String name){int n=0;for(Track t:all)if((t.artist==null||t.artist.length()==0?"אמן לא ידוע":t.artist).equals(name))n++;return n;}
     private void selectRow(int p){
         int mode=section.getSelectedItemPosition();
         if(mode==1){Set<Long> ids=new LinkedHashSet<>();for(Track t:all)ids.add(t.albumId);int i=0;for(Long id:ids){if(i++==p){Track t=firstAlbum(id);albumFilter=t==null?null:t.album;section.setSelection(0);render();return;}}}
-        if(mode==2){TreeSet<String>d=new TreeSet<>();for(Track t:all)d.add(folder(t));int i=0;for(String f:d){if(i++==p){folderFilter=f;section.setSelection(0);render();return;}}}
-        if(mode==3){ArrayList<Long> ids=db.playlistIds();if(p<ids.size()){ArrayList<String> u=db.playlist(ids.get(p));queueFromUris(u);section.setSelection(7);render();}return;}
-        if(p>=0&&p<shownTracks.size()){Track t=shownTracks.get(p);boolean resume=mode==6;int mark=resume?db.bookmark(t.key()):0;playTrack(t,shownTracks);if(resume&&mark>0)ui.postDelayed(()->{if(bound)service.seekTo(mark);},900);}
+        if(mode==2){TreeSet<String>a=new TreeSet<>();for(Track t:all)a.add(t.artist==null||t.artist.length()==0?"אמן לא ידוע":t.artist);int i=0;for(String name:a){if(i++==p){artistFilter=name;section.setSelection(0);render();return;}}}if(mode==3){TreeSet<String>d=new TreeSet<>();for(Track t:all)d.add(folder(t));int i=0;for(String f:d){if(i++==p){folderFilter=f;section.setSelection(0);render();return;}}}
+        if(mode==4){ArrayList<Long> ids=db.playlistIds();if(p<ids.size()){ArrayList<String> u=db.playlist(ids.get(p));queueFromUris(u);section.setSelection(7);render();}return;}
+        if(p>=0&&p<shownTracks.size()){Track t=shownTracks.get(p);boolean resume=mode==7;int mark=resume?db.bookmark(t.key()):0;playTrack(t,shownTracks);if(resume&&mark>0)ui.postDelayed(()->{if(bound)service.seekTo(mark);},900);}
     }
     private void playTrack(Track t,ArrayList<Track> source){
         queue.clear();queue.addAll(source);int idx=queue.indexOf(t);if(idx<0)idx=0;
